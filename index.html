@@ -408,6 +408,48 @@ details>summary{cursor:pointer}
 @media(max-width:420px){.pwo{padding-left:12px}}
 @media(prefers-reduced-motion:no-preference){body.boot .wbar i{animation:fill 1.1s cubic-bezier(.2,.8,.2,1) both}@keyframes fill{from{width:0}}}
 </style>
+<style>
+/* Streaming tab v2 (Dec 7, Joe: "the action of what to do and way less words"): sub-tabs, move cards, runner-ups, free-agent cards */
+.sx-tabs{display:flex;gap:6px;overflow-x:auto;margin:2px 0 14px;padding-bottom:2px}
+.sx-tabs button{flex:none;border:1px solid var(--line);background:var(--soft);color:var(--mute);border-radius:20px;padding:7px 16px;font:700 13px var(--f);cursor:pointer}
+.sx-tabs button.on{background:var(--acc);color:#05080c;border-color:var(--acc)}
+.sx-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+@media(max-width:640px){.sx-tiles{grid-template-columns:repeat(2,1fr)}}
+.sx-tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.sx-tile .k{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.sx-tile .v{font-size:24px;font-weight:800;line-height:1.15;margin-top:2px;font-variant-numeric:tabular-nums}
+.sx-tile .s{font-size:12px;color:var(--mute)}
+.sx-mv{background:var(--card);border:1px solid var(--edge);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 0 0 1px rgba(46,230,255,.04),0 10px 30px rgba(0,0,0,.25)}
+.sx-mvh{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.sx-day{font:800 13px var(--f);letter-spacing:.08em;text-transform:uppercase;color:var(--acc)}
+.sx-pct{margin-left:auto;font:800 15px var(--f);padding:3px 10px;border-radius:20px;background:rgba(52,227,154,.14);color:var(--good)}
+.sx-pct.lo{background:rgba(255,181,71,.14);color:var(--warn)}
+.sx-row{display:flex;align-items:center;gap:10px;padding:7px 0}
+.sx-row+.sx-row{border-top:1px solid var(--line)}
+.sx-tag{flex:none;width:62px;text-align:center;font:800 11px var(--f);letter-spacing:.05em;border-radius:6px;padding:4px 0}
+.sx-tag.add{background:rgba(52,227,154,.16);color:var(--good)}.sx-tag.drop{background:rgba(255,84,112,.15);color:var(--bad)}.sx-tag.ir{background:rgba(46,230,255,.14);color:var(--acc)}
+.sx-av{flex:none;position:relative;width:44px;height:44px;border-radius:50%;background:var(--card2);border:2px solid var(--line);overflow:hidden;display:grid;place-items:center;font:800 14px var(--f);color:var(--mute)}
+.sx-av img{position:absolute;left:50%;top:0;height:100%;transform:translateX(-50%) scale(1.25);transform-origin:50% 20%}
+.sx-av.G{border-color:#5aa9ff}.sx-av.F{border-color:#34e39a}.sx-av.C{border-color:#ffb547}
+.sx-nm{min-width:0;flex:1}.sx-nm b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.sx-nm span{font-size:12px;color:var(--mute)}
+.sx-fp{flex:none;text-align:right;font:800 16px var(--f);font-variant-numeric:tabular-nums}.sx-fp span{display:block;font-size:10px;font-weight:700;color:var(--mute);letter-spacing:.05em}
+.sx-foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.sx-chip{font:700 12px var(--f);padding:3px 9px;border-radius:20px;background:var(--soft);color:var(--ink)}.sx-chip.up{color:var(--good)}.sx-chip.dn{color:var(--bad)}.sx-chip.w{color:var(--warn)}
+a.sx-go{margin-left:auto;font:700 12px var(--f);padding:6px 12px;border-radius:8px;background:var(--acc);color:#05080c;text-decoration:none}
+.sx-hold{text-align:center;padding:26px 14px}.sx-hold .v{font:800 28px var(--f)}.sx-hold .s{color:var(--mute);font-size:13px;margin-top:4px}
+.sx-h{font:800 12px var(--f);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:18px 0 8px}
+.sx-alt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+@media(max-width:640px){.sx-alt{grid-template-columns:1fr}}
+.sx-ac{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.sx-ac .in{color:var(--good);font-weight:800}.sx-ac .out{color:var(--bad);font-weight:700}.sx-ac .ln{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-ac .nums{display:flex;gap:10px;margin-top:6px;font-size:12px;color:var(--mute)}.sx-ac .nums b{color:var(--ink)}
+.sx-fa{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px}
+.sx-fc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px}
+.sx-fc.best{border-color:var(--acc)}
+.sx-rk{flex:none;width:20px;font:800 13px var(--f);color:var(--mute);text-align:center}
+.sx-seg{display:flex;gap:6px;margin-bottom:10px}.sx-seg button{border:1px solid var(--line);background:none;color:var(--mute);border-radius:8px;padding:5px 12px;font:700 12px var(--f);cursor:pointer}.sx-seg button.on{color:var(--ink);border-color:var(--acc)}
+</style>
 </head>
 <body>
 <header>
@@ -2295,7 +2337,49 @@ function movesCard(d){const L=movesList(d),left=acqLeft(d);const f0=x=>x==null?'
  ${tf?`<div class="verdict" style="font-size:16px;margin-top:8px">Explore trade for ${h(tf.p.n)} <span class="sub">(${h(tf.owner.name)}) · fixes: ${h(tf.need)} · season ${f0(tf.season)} if you send ${tf.give.map(p=>h(p.n)).join(' + ')} · acceptance: ${tf.acc>=0.55?'likely':tf.acc>=0.3?'possible':'long shot'} (untested guess)</span> <button class="btn sm" data-tft="${h(pk(tf.p))}">Offers</button></div>`:''}
  <details class="sub" style="margin-top:6px"><summary>How these are calculated</summary>This week = net points your best legal lineup gains on the days the player starts (the dropped player's lost starts subtracted). Season = projected points over the remaining regular-season weeks after this one, with and without the move. Lasting upgrade = it still helps after this week; short-term stream = it mainly helps this week. Confidence compares the gain with the normal game-to-game spread of the starts involved (calibrated on past games). ${isKeeperLg()?'Buds: keeper candidates (your four keepers and anyone above the keeper line) are never dropped for a stream.':''} Nothing here is guaranteed: waivers, other managers and injuries can change the outcome.</details></div>`}
 
-function streamAll(d){const b=decisionOptions(d).best;const sp=()=>towelCard(d,'stream')+streamDay(d);return engineStrip(d)+decisionCard(d)+(b.key==='stream'||b.key==='shorter'||b.key==='both'?sp():sect('spx','Streaming plan details (not the recommended option right now)',sp,false))+sect('more','More tools (full week plan, free agent list, lineup board, position ranks)',()=>tonight(d)+weekBoard(d)+stream(d)+plan(d)+posCard(d),false)}
+/* ===== Streaming tab v2 (Dec 7, Joe's choices: move cards only on top, top 3 runner-ups, sub-tabs Moves / Free Agents / Week / Positions,
+   dark cards like Dynasty HQ, ESPN headshots). Display only: every number comes from moveEngine / decisionOptions, nothing is recomputed. */
+const SX_TABS=[['moves','Moves'],['fa','Free Agents'],['week','Week'],['pos','Positions']];
+const sxPos=p=>{const e=String(p&&(p.pos||p.elig)||'');return /C/.test(e.split('/')[0])?'C':/F/.test(e.split('/')[0])?'F':'G'};
+const sxIni=n=>String(n||'').split(' ').filter(Boolean).slice(0,2).map(w=>w[0]).join('');
+const sxAv=p=>`<span class="sx-av ${sxPos(p)}">${h(sxIni(p.n))}${p.id?`<img class="sx-ph" alt="" loading="lazy" src="https://a.espncdn.com/i/headshots/nba/players/full/${encodeURIComponent(p.id)}.png">`:''}</span>`;
+const sxDate=(d,i)=>{if(i>6)return `${DAYS[(i-7)%7]} ${nwDate(d,i-7)}`;const x=new Date(dayYMD(d,i)+'T12:00:00Z');return (i===d.today?'Today · ':DAYS[i]+' ')+x.toLocaleDateString([], {month:'short',day:'numeric',timeZone:'UTC'})};
+const sxS=x=>(x>=0?'+':'−')+Math.abs(Math.round(x));
+function sxRow(d,kind,p,lab){const tag={add:'＋ ADD',claim:'＋ CLAIM',drop:'− DROP',ir:'ACTIVATE'}[kind];const cls=kind==='claim'?'add':kind;
+ return `<div class="sx-row"><span class="sx-tag ${cls}">${tag}</span>${sxAv(p)}<div class="sx-nm"><b data-pm="${h(pk(p))}">${h(p.n)}</b><span>${h(p.tm||'')} · ${h(p.pos||'')}${p.inj?` · <span class="dn">${h(String(p.inj).replace(/_/g,' ').toLowerCase())}</span>`:''}${lab?' · '+lab:''}</span></div><div class="sx-fp">${TV(p).toFixed(1)}<span>FP/G</span></div></div>`}
+// one card per move; pct/nums belong to the plan the move is part of (this week's or next week's)
+function sxMove(d,m,o,base){const esp=m.activate?`https://fantasy.espn.com/basketball/team?leagueId=${encodeURIComponent(d.leagueId)}&teamId=${encodeURIComponent(d.myTeam)}`:`https://fantasy.espn.com/basketball/players/add?leagueId=${encodeURIComponent(d.leagueId)}`;
+ const rows=m.activate?sxRow(d,'ir',m.activate,''):sxRow(d,m.waiver||(m.add&&m.add.status==='W')?'claim':'add',m.add,m.waiver||(m.add&&m.add.status==='W')?'waiver':'');
+ const pct=o&&o.pol?Math.round(100*o.pol.pHelp):null;
+ const nums=m.set==='next'&&o&&o.key!=='nothing'&&o.pol?`<span class="sx-chip up">${sxS(o.pts-base.pts)} next week</span><span class="sx-chip ${o.season>=0?'up':'dn'}">${sxS(o.season)} season</span>`:'';
+ return `<div class="sx-mv"><div class="sx-mvh"><span class="sx-day">${h(sxDate(d,m.day))}</span>${m.activate?'<span class="pill">not a pickup</span>':''}${pct!=null&&!m.activate?`<span class="sx-pct ${pct<Math.round(100*ACT_PROB)?'lo':''}">${pct}%</span>`:''}</div>
+ ${rows}${m.drop?sxRow(d,'drop',m.drop,''):''}<div class="sx-foot">${nums}<a class="sx-go" href="${esp}" target="_blank" rel="noopener">Open ESPN</a></div></div>`}
+function sxTiles(d){const E=moveEngine(d),D=E.now,b=D.best,B=D.base;const act=b.key!=='nothing'&&b.pol;
+ const wp=o=>o&&o.wp?Math.round(100*o.wp.p):null;const w0=wp(B),w1=wp(b);
+ const t=(k,v,s,c)=>`<div class="sx-tile"><div class="k">${k}</div><div class="v ${c||''}">${v}</div><div class="s">${s||''}</div></div>`;
+ return `<div class="sx-tiles">${t('Win chance',w1!=null?w1+'%':'–',act&&w0!=null&&w1!==w0?`was ${w0}%`:'this matchup')}
+ ${act&&Math.round(b.pts-B.pts)!==0?t('This week',sxS(b.pts-B.pts),'points',b.pts-B.pts>=0?'up':'dn'):t('Likely to help',act?Math.round(100*b.pol.pHelp)+'%':'–',act?`bar is ${Math.round(100*ACT_PROB)}%`:'no move',act?'up':'')}
+ ${t('Season',act?sxS(b.season):'0',act?'points':'no move',act?(b.season>=0?'up':'dn'):'')}
+ ${t('Pickups left',acqLeft(d),`next week ${E.next.left} of ${E.next.cap>=99?'∞':E.next.cap}`)}</div>`}
+function sxAlts(d){const E=moveEngine(d),D=E.now;const used=new Set([D.best]);
+ const alts=D.opts.filter(o=>o.key!=='nothing'&&!used.has(o)&&o.pol&&!o.blocked&&o.sim&&!o.sim.issues.length&&(o.sim.moves||[]).some(m=>m.add)).sort((a,b)=>b.pol.pHelp-a.pol.pHelp).slice(0,3);
+ if(!alts.length)return '';
+ return `<div class="sx-h">Also good</div><div class="sx-alt">${alts.map(o=>{const ms=(o.sim.moves||[]).filter(m=>m.add);const ins=ms.map(m=>m.add.n),outs=ms.map(m=>m.drop&&m.drop.n).filter(Boolean);
+  const nm=a=>a.length>2?a.slice(0,2).join(', ')+` +${a.length-2}`:a.join(', ');
+  return `<div class="sx-ac"><div class="ln"><span class="in">＋ ${h(nm(ins))}</span></div>${outs.length?`<div class="ln"><span class="out">− ${h(nm(outs))}</span></div>`:''}
+  <div class="nums"><span><b>${Math.round(100*o.pol.pHelp)}%</b> likely</span><span><b>${sxS(o.pts-D.base.pts)}</b> wk</span><span><b>${sxS(o.season)}</b> season</span></div></div>`}).join('')}</div>`}
+function sxMoves(d){const E=moveEngine(d);const cards=E.moves.map(m=>sxMove(d,m,m.set==='next'?E.next.best:E.now.best,m.set==='next'?E.next.base:E.now.base)).join('');
+ const hold=`<div class="sx-mv sx-hold"><div class="v">Hold</div><div class="s">No pickup is ${Math.round(100*ACT_PROB)}%+ likely to help right now</div></div>`;
+ return sxTiles(d)+(cards||hold)+sxAlts(d)}
+function sxFA(d){const mode=st.sxSort||'week';const val=p=>mode==='week'?TV(p)*gamesLeft(p,d)*playRate(p,d):tlGV(d,p);
+ const E=moveEngine(d);const rec=new Set(E.moves.filter(m=>m.add).map(m=>pk(m.add)));
+ const list=FA(d).filter(p=>!out(p)).map(p=>({p,v:val(p)})).sort((a,b)=>b.v-a.v).slice(0,15);
+ return `<div class="sx-seg">${[['week','This week'],['season','Rest of season']].map(([k,l])=>`<button data-sxsort="${k}" class="${mode===k?'on':''}">${l}</button>`).join('')}</div>
+ <div class="sx-fa">${list.map(({p,v},i)=>`<div class="sx-fc ${rec.has(pk(p))?'best':''}"><span class="sx-rk">${i+1}</span>${sxAv(p)}<div class="sx-nm"><b data-pm="${h(pk(p))}">${h(p.n)}</b><span>${h(p.tm||'')} · ${h(p.pos||'')} · ${gamesLeft(p,d)} g left${p.status==='W'?' · waiver':''}${rec.has(pk(p))?' · <span class="up">pick</span>':''}</span></div><div class="sx-fp">${mode==='week'?Math.round(v):v.toFixed(1)}<span>${mode==='week'?'PTS WK':'FP/G'}</span></div></div>`).join('')}</div>`}
+function streamAll(d){const s=SX_TABS.some(x=>x[0]===st.sx)?st.sx:'moves';
+ const body={moves:()=>sxMoves(d),fa:()=>sxFA(d),week:()=>towelCard(d,'stream')+streamDay(d)+tonight(d)+weekBoard(d),pos:()=>posCard(d)}[s]();
+ return `<div class="sx-tabs">${SX_TABS.map(([k,l])=>`<button data-sx="${k}" class="${s===k?'on':''}">${l}</button>`).join('')}</div>${body}`}
+/* v1 kept for reference, unused */ function streamAllV1(d){const b=decisionOptions(d).best;const sp=()=>towelCard(d,'stream')+streamDay(d);return engineStrip(d)+decisionCard(d)+(b.key==='stream'||b.key==='shorter'||b.key==='both'?sp():sect('spx','Streaming plan details (not the recommended option right now)',sp,false))+sect('more','More tools (full week plan, free agent list, lineup board, position ranks)',()=>tonight(d)+weekBoard(d)+stream(d)+plan(d)+posCard(d),false)}
 function leagueAll(d){return rulesCard(d)+scorecard(d)+league(d)+sect('grades','Pickup grades (every team\'s adds, graded)',()=>moves(d),false)}
 
 /* ---------- Streaming ---------- */
@@ -2997,6 +3081,8 @@ document.body.insertAdjacentHTML('beforeend','<div id="pmodal"></div>');
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='schT'){st.schedTeam=+e.target.value;render()}});
 document.addEventListener('change',async e=>{const el=e.target&&e.target.closest&&e.target.closest('[data-plyovr]');if(!el)return;const id=el.dataset.plyovr,v=el.value;const cur=Object.assign({},(st.ovr&&st.ovr.play)||{});if(v==='auto')delete cur[id];else cur[id]=v;
  st.ovr=Object.assign({},st.ovr||{},{play:cur});memo={};render();try{const q=String(id);const p=LEAGUES.map(l=>st.data[l.key]).filter(Boolean).flatMap(d=>d.teams.flatMap(t=>t.roster).concat(d.fa||[])).find(x=>String(x.id)===q);if(p)openCard(pk(p))}catch(err){}try{if(db)await db.doc('meta/override').set(Object.assign({},st.ovr))}catch(err){}});
+document.addEventListener('click',e=>{const sx=e.target.closest('[data-sx]');if(sx){st.sx=sx.dataset.sx;render();return}const so=e.target.closest('[data-sxsort]');if(so){st.sxSort=so.dataset.sxsort;render();return}});
+document.addEventListener('error',e=>{const t=e.target;if(t&&t.classList&&t.classList.contains('sx-ph'))t.remove()},true);
 document.addEventListener('click',e=>{const pv=e.target.closest('[data-pv]');if(pv){st.pv=pv.dataset.pv;render();return}
  const pw=e.target.closest('[data-pwc]');if(pw){const id=+pw.dataset.pwc,d=st.data[st.league],cur=st.pwOpen==null?(d&&d.myTeam):st.pwOpen;st.pwOpen=cur===id?-1:id;render();return}});
 document.addEventListener('click',e=>{const pm=e.target.closest('[data-pm]');if(pm){e.preventDefault();e.stopPropagation();openCard(pm.dataset.pm);return}
