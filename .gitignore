@@ -1,0 +1,6 @@
+sync/
+db/
+.vercel
+.env*
+.DS_Store
+node_modules
