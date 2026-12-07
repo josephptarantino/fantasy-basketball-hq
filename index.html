@@ -564,7 +564,8 @@ const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 let st={league:'home',tab:'team',data:{},status:null,leagueTeam:null,w:20,sort:{},wv:{pos:'ALL',hideInj:true,q:'',minLeft:0,mode:'val'},trade:{team:null,give:[],get:[]},ideaTeam:'ALL',tsub:'find'};
 try{const s=JSON.parse(localStorage.getItem('fbaui')||'{}');Object.assign(st,{league:LEAGUE_CONFIG[s.league]?s.league:'home',tab:TABS.some(t=>t[0]===s.tab)?s.tab:'decide',w:s.vv===2&&s.w!=null?s.w:20,sort:s.sort||{}})}catch(e){}
 // Switching leagues clears every per-league selection: team ids overlap between the leagues, so an open team or half-built trade must not carry over.
-function switchLeague(k){if(!LEAGUE_CONFIG[k])return;st.league=k;Object.assign(st,{leagueTeam:null,mv:null,trade:{team:null,give:[],get:[]},lgOpen:null,rx:null,pd:null,i2x:null,i2Open:null,bTeam:null,bDays:[],bOnly:false,pwOpen:null,sdDay:null,wbDay:null,rd:null,ssDay:null,posTab:null});memo={};save();render()}
+const lgReset=()=>({leagueTeam:null,mv:null,trade:{team:null,give:[],get:[]},lgOpen:null,rx:null,pd:null,i2x:null,i2Open:null,bTeam:null,bDays:[],bOnly:false,pwOpen:null,sdDay:null,wbDay:null,rd:null,ssDay:null,posTab:null});
+function switchLeague(k){if(!LEAGUE_CONFIG[k])return;st.league=k;Object.assign(st,lgReset());save();render()} /* Dec 7 speed: no cache wipe here; render0 swaps to this league's own cache (MEMOS) */
 let SS={};try{SS=JSON.parse(localStorage.getItem('fbastream')||'{}')}catch(e){}
 const ssave=()=>{try{localStorage.setItem('fbastream',JSON.stringify(SS))}catch(e){}};
 const h=(x)=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -681,7 +682,7 @@ function dayLineup(roster,day,extra=[],ov){const all=roster.concat(extra).filter
 const luSum=lu=>lu.reduce((a,x)=>a+(x.p?(x.v??V(x.p)):0),0);
 
 /* ---------- your planned roster (adds / drops / lineup overrides, saved on this device) ---------- */
-function sopts(){const k=st.league;SS[k]=SS[k]||{};const o=SS[k];if(o.n==null)o.n=2;if(o.lam==null||o.rv!==3){o.lam=LG().lam;o.rv=3}if(o.max==null)o.max=5;if(o.floor==null)o.floor='match';o.drops=o.drops||[];o.adds=o.adds||[];o.ov=o.ov||{};return o}
+function sopts(k=st.league){SS[k]=SS[k]||{};const o=SS[k];if(o.n==null)o.n=2;if(o.lam==null||o.rv!==3){o.lam=(LEAGUE_CONFIG[k]||LG()).lam;o.rv=3}if(o.max==null)o.max=5;if(o.floor==null)o.floor='match';o.drops=o.drops||[];o.adds=o.adds||[];o.ov=o.ov||{};return o}
 function myRoster(d){const o=sopts();const t=MY(d);const ids=new Set(t.roster.map(pk));
  const r=t.roster.filter(p=>!o.drops.includes(pk(p)));
  const adds=o.adds.filter(id=>!ids.has(id)).map(id=>FA(d).find(p=>pk(p)===id)).filter(Boolean).map(p=>Object.assign({},p,{slot:'BE',_added:1}));
@@ -730,7 +731,14 @@ function chrome(){
  else if(hb){tx.title=(tx.title?tx.title+' · ':'')+`Mac last checked ${ago(hb.at)}`}
 }
 let memo={};
-const fdt=s=>s?new Date(s).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'–';
+/* MEMOS: each league's calculation cache, so switching leagues back and forth doesn't redo the work. A cache is reused only if its
+   fingerprint (_k: league, data time, model versions) still matches and it is under 15 minutes old (clock-based numbers stay fresh).
+   Any `memo={}` reset (overrides, new data or models) clears every league's cache. */
+let MEMOS={};const MEMO_MAX_AGE=15*60e3;
+function memoFor(mk){if(memo._k===mk)return;if(!memo._k)MEMOS={};const c=MEMOS[st.league];memo=c&&c._k===mk&&Date.now()-c._t<MEMO_MAX_AGE?c:{_k:mk,_t:Date.now()};MEMOS[st.league]=memo}
+/* Dec 7 speed: toLocale*() with options builds a new Intl formatter on every call (slow on phones); these reuse one each. Same output. */
+const DTF_FDT=new Intl.DateTimeFormat([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),DTF_ETYMD=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}),DTF_ETH=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',hour12:false});
+const fdt=s=>s?DTF_FDT.format(new Date(s)):'–';
 /* ---------- Inputs: what each number is built from, how fresh it is, and what is missing ---------- */
 const DAY=864e5;
 const isoAge=t=>{const x=t&&/^\d{4}-\d\d-\d\d/.test(String(t))?new Date(t).getTime():NaN;return isNaN(x)?null:(Date.now()-x)/DAY};
@@ -739,8 +747,8 @@ const isoAge=t=>{const x=t&&/^\d{4}-\d\d-\d\d/.test(String(t))?new Date(t).getTi
    is suggested for a day whose games have started. Before 8 PM, today. If ESPN's data is still on yesterday's day after midnight, the next day.
    Today's remaining games still count in the score projections; only moves move. st.clock overrides the time (tests). */
 const PLAN_SWITCH_HOUR=20;
-const etYMD=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
-const etHour=t=>(+new Date(t).toLocaleString('en-US',{timeZone:'America/New_York',hour:'2-digit',hour12:false}))%24;
+const etYMD=t=>DTF_ETYMD.format(new Date(t));
+const etHour=t=>(+DTF_ETH.format(new Date(t)))%24;
 function dayYMD(d,i){const x=new Date(d.weekStart+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+i);return x.toISOString().slice(0,10)}
 /* nowT(): the model's clock. Live it is the real time; tests and tools pin it with st.clock (Dec 6: model values read the real clock, so tests drifted by date). */
 function nowT(){return st.clock||Date.now()}
@@ -838,14 +846,34 @@ async function logForecast(d){if(!db||db.readOnly||!d||!d.updatedAt)return;const
  if(Date.now()-new Date(d.updatedAt)>14*36e5)return; // only fresh data (a forecast logged late would leak results)
  await new Promise(r=>setTimeout(r,4000));const lk=LEAGUES.find(l=>l.espnId===+d.leagueId);if(!lk||st.data[lk.key]!==d||lk.key!==st.league||fcLogged[k])return; // only the snapshot still shown after loading settles
  fcLogged[k]=1;try{const ref=db.doc('forecastlog/'+k);const cur=ref.get?await ref.get().catch(()=>null):null;const v=cur&&(cur.data?cur.data():cur);if(v&&v.dataAt)return;await ref.set(forecastSnapshot(d))}catch(e){}}
-function render(){try{render0();if(st.data[st.league]){setTimeout(()=>logForecast(st.data[st.league]),0);setTimeout(()=>saveSnapshot(st.data[st.league]),0)}const m=document.getElementById('main');if(m&&st.data[st.league]){m.insertAdjacentHTML('beforeend',srcFoot());m.insertAdjacentHTML('afterbegin',st.tab==='team'?rosWarn():rosBar())}}catch(e){const m=document.getElementById('main');if(m)m.innerHTML='<div class="empty">Error: '+String(e&&e.stack||e).replace(/</g,'&lt;').slice(0,600)+'</div>'}}
-function render0(){chrome();const m=document.getElementById('main');const d=st.data[st.league];
+function render(){try{render0();warmSoon();if(st.data[st.league]){setTimeout(()=>logForecast(st.data[st.league]),0);setTimeout(()=>saveSnapshot(st.data[st.league]),0)}const m=document.getElementById('main');if(m&&st.data[st.league]){m.insertAdjacentHTML('beforeend',srcFoot());m.insertAdjacentHTML('afterbegin',st.tab==='team'?rosWarn():rosBar())}}catch(e){const m=document.getElementById('main');if(m)m.innerHTML='<div class="empty">Error: '+String(e&&e.stack||e).replace(/</g,'&lt;').slice(0,600)+'</div>'}}
+function render0(){const d=st.data[st.league];if(d)memoFor(memoKey(d));else if(memo._lg!==st.league)memo={_lg:st.league};chrome();const m=document.getElementById('main');
  if(!d){m.innerHTML='<div class="empty">No data yet for this league. Tap Refresh, or wait for the next scheduled refresh (8am / 5pm ET).</div>';return}
  if(d.today==null){const now=new Date(new Date().toLocaleString('en-US',{timeZone:'America/New_York'}));d.today=Math.max(0,Math.min(6,Math.floor((now-new Date(d.weekStart+'T00:00:00'))/864e5)))}
  SLOTS=(d.slots&&d.slots.length)?d.slots:['PG','SG','SF','PF','C','G','F','UTIL','UTIL','UTIL'];
- {const mk=st.league+'|'+d.updatedAt+'|'+st.w+'|'+JSON.stringify(SS[st.league]||{})+'|'+(st.fp?st.fp.updated:'')+'|'+(st.model?st.model.at+(st.model.fpChecked||''):'')+'|'+(st.em?st.em.at:'')+'|'+(st.po?st.po.at:'')+'|'+(st.dyn?st.dyn.at:'')+'|'+(st.edge?st.edge.at:'')+(st.edge&&st.edge.v||'')+(st.edge&&st.edge.vat||'');if(memo._k!==mk)memo={_k:mk};}
- m.className='t-'+st.tab;const fn={decide:decideTab,team,matchup:matchupTab,stream:streamAll,next:sundayPlan,trades,power,proj:projected,league:leagueAll}[st.tab];try{m.innerHTML=fn(d)}catch(err){console.error(err);m.innerHTML=`<div class="card"><h2 class="dn">This tab hit an error</h2><div class="sub">${h(err&&err.message)}</div><div class="note">Other tabs still work. Tell Claude this message.</div></div>`}
+ memoFor(memoKey(d)); /* again: d.today may have just been filled in */
+ m.className='t-'+st.tab;const fn=TAB_FN()[st.tab];(memo._w||(memo._w={}))[st.tab]=1;try{m.innerHTML=fn(d)}catch(err){console.error(err);m.innerHTML=`<div class="card"><h2 class="dn">This tab hit an error</h2><div class="sub">${h(err&&err.message)}</div><div class="note">Other tabs still work. Tell Claude this message.</div></div>`}
 }
+const TAB_FN=()=>({decide:decideTab,team,matchup:matchupTab,stream:streamAll,next:sundayPlan,trades,power,proj:projected,league:leagueAll});
+/* Dec 7 speed (Joe: tabs and league switches lag): while the page is idle, work out the other tabs of both leagues one at a time, so their
+   numbers are already in that league's cache (MEMOS) when tapped. Each step runs a tab's own builder and throws the HTML away; the
+   visible page, st and the current cache are put back exactly as they were. Never runs while a cache reset is waiting for a render. */
+const WARM_ORDER=['decide','team','trades','matchup','next','power','stream','league','proj'];
+let warmTimer=null;
+function warmNext(){const cur=st.league;const lgs=[cur].concat(LEAGUES.map(l=>l.key).filter(k=>k!==cur));
+ for(const lg of lgs){const d=st.data[lg];if(!d||d.today==null||!d.teams)continue;let c=lg===cur?memo:MEMOS[lg];if(lg!==cur&&c&&(c._k!==memoKey(d,lg)||Date.now()-c._t>=MEMO_MAX_AGE))c=null;
+  const tabs=lg===cur?WARM_ORDER.filter(t=>t!==st.tab):[st.tab].concat(WARM_ORDER.filter(t=>t!==st.tab));
+  for(const tab of tabs){if(c&&c._w&&c._w[tab])continue;return [lg,tab]}}
+ return null}
+function warmOne(lg,tab){if(!memo._k)return false;const d=st.data[lg];const sv={memo,SLOTS,st:Object.assign({},st)};
+ try{st.league=lg;if(lg!==sv.st.league)Object.assign(st,lgReset());SLOTS=(d.slots&&d.slots.length)?d.slots:['PG','SG','SF','PF','C','G','F','UTIL','UTIL','UTIL'];
+  memoFor(memoKey(d));(memo._w||(memo._w={}))[tab]=1;TAB_FN()[tab](d)}
+ catch(e){}
+ finally{MEMOS[lg]=memo;for(const x of Object.keys(st))if(!(x in sv.st))delete st[x];Object.assign(st,sv.st);memo=sv.memo;MEMOS[st.league]=memo;SLOTS=sv.SLOTS}
+ return true}
+function warmSoon(){if(warmTimer)return;const go=()=>{warmTimer=null;const j=warmNext();if(!j||!warmOne(j[0],j[1]))return;warmSoon()};
+ warmTimer=typeof requestIdleCallback==='function'?(requestIdleCallback(go,{timeout:1500}),1):setTimeout(go,250)}
+function memoKey(d,lg=st.league){return lg+'|'+d.updatedAt+'|'+d.today+'|'+st.w+'|'+JSON.stringify(sopts(lg))+ /* defaults filled first, so the key doesn't change after the first render */'|'+(st.fp?st.fp.updated:'')+'|'+(st.model?st.model.at+(st.model.fpChecked||''):'')+'|'+(st.em?st.em.at:'')+'|'+(st.po?st.po.at:'')+'|'+(st.dyn?st.dyn.at:'')+'|'+(st.edge?st.edge.at:'')+(st.edge&&st.edge.v||'')+(st.edge&&st.edge.vat||'')}
 const T=(d,id)=>d.teams.find(t=>t.id===id);
 /* ---------- Matchup screen (Dec 3, Joe): my team vs this week's opponent, full rosters, day by day, past weeks included ----------
    Lineups: past days and today = the ACTUAL ESPN lineup of that day (d.mx from the sync: slot, NBA opponent, fantasy points, stat line);
