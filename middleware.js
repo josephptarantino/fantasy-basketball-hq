@@ -7,6 +7,10 @@ import { next } from '@vercel/functions';
 
 export const config = { matcher: '/(.*)' }; // every path, including /sync/*.json and /db/*.json
 
+// LOCKED = false (Dec 8, Joe): the site is open to anyone with the link so a friend can see the model. Still read-only and noindex
+// (vercel.json). Set it back to true and ship to restore the password lock exactly as before.
+export const LOCKED = false;
+
 const COOKIE = 'hub_auth', MAX_AGE = 90 * 24 * 3600, LABEL = 'tysworld-hub v1';
 const enc = new TextEncoder();
 
@@ -35,6 +39,11 @@ button{margin-top:12px;width:100%;min-height:44px;font-size:16px;font-weight:700
 }
 
 export default async function middleware(request) {
+  if (!LOCKED) {
+    const p = new URL(request.url).pathname;
+    if (p.startsWith('/__hub_')) return new Response(null, { status: 303, headers: { location: '/', 'cache-control': 'no-store' } });
+    return next();
+  }
   const secret = process.env.HUB_PASSWORD;
   if (!secret) return new Response('This site is locked: HUB_PASSWORD is not set in Vercel.', { status: 503, headers: { 'cache-control': 'no-store' } });
   const url = new URL(request.url);
