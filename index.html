@@ -842,7 +842,8 @@ function rosBar(){const d=st.data[st.league];const t=MY(d);const L=LG();const ir
 function forecastSnapshot(d,now){now=now||new Date();const L=LG();const seen=new Set();const rows=[];
  const add=p=>{if(seen.has(pk(p)))return;seen.add(pk(p));rows.push([p.id,+V(p).toFixed(1),p.avg??null,+TV(p).toFixed(1),p.proj??null,p.inj||'',gamesLeft(p,d),d.avail?+playRate(p,d).toFixed(3):null,plays(p,d.today)&&!playedToday(p,d)?+Vd(p,d.today).toFixed(1):null])}; /* [8] (Dec 3) = our expected points for TODAY's game, for the Matchup screen's pregame column */
  d.teams.forEach(t=>t.roster.forEach(add));FA(d).slice(0,60).forEach(add);
- const mus=d.matchups.map(m=>{const x=liveMatchup(d,m.h,m.a);return x?[m.h,m.a,m.hp,m.ap,+x.pa.toFixed(1),+x.pb.toFixed(1),+x.wp.toFixed(3)]:null}).filter(Boolean);
+ const dd=a=>a?a.slice(d.today).map(v=>+v.toFixed(1)):null;/* [7],[8] (Dec 8): each team's projected points per remaining day, today (day index d.today) to Sunday; logged only, for a later day-by-day test */
+ const mus=d.matchups.map(m=>{const x=liveMatchup(d,m.h,m.a);return x?[m.h,m.a,m.hp,m.ap,+x.pa.toFixed(1),+x.pb.toFixed(1),+x.wp.toFixed(3),dd(x.da),dd(x.db)]:null}).filter(Boolean);
  return {league:L.key,at:now.toISOString(),dataAt:d.updatedAt,week:d.week,today:d.today,scoringPeriod:d.scoringPeriod,
   ros:(()=>{try{const B=tlBase(d);return Object.fromEntries(Object.entries(B.W).map(([k,v])=>[k,v.map(x=>+x.toFixed(0))]))}catch(e){return null}})(),
   odds:(()=>{try{const B=tlBase(d),o=tlOdds(d,B.W,B.cur);return o?Object.fromEntries(d.teams.map(t=>[t.id,+o[t.id].odds.toFixed(3)])):null}catch(e){return null}})(),
@@ -1006,19 +1007,19 @@ function tipOf(d,p,day){const g=((d.sched&&d.sched[p.tm])||[]).find(x=>x[0]===da
 function gState(d,p){const w=(p.wk||[]).find(r=>r[0]===d.today);const T=tipOf(d,p,d.today);const at=new Date(d.updatedAt).getTime();
  if(!T)return w&&w[1]!==0?'final':'pre';if(T.off)return 'final';if(!(at>=T.tip))return 'pre';return at>=T.tip+GAME_FINAL_MS?'final':'live'}
 const liveLeft=(d,p)=>{const T=tipOf(d,p,d.today);const at=new Date(d.updatedAt).getTime();return T?Math.max(0,Math.min(1,1-(at-T.tip)/GAME_LEN_MS)):0};
-function weekBook(d,origRoster,futureRoster,ov,extraFn){const R={};const row=p=>R[pk(p)]=R[pk(p)]||{p,g:0,sDone:0,ptsDone:0,sProj:0,ptsProj:0,gLeft:0};
+function weekBook(d,origRoster,futureRoster,ov,extraFn){const R={};const row=p=>R[pk(p)]=R[pk(p)]||{p,g:0,sDone:0,ptsDone:0,sProj:0,ptsProj:0,gLeft:0};const byDay=[0,0,0,0,0,0,0];/* Dec 8 (Joe, GM_LOG 2026-12-08 #1, Q2 A): projected points per remaining day, logged only */
  // A game TODAY that has tipped is locked: its points so far are in the matchup score and he is never re-slotted; a live game adds its expected rest.
  const doneToday=new Set();const isSt=x=>x&&x!=='BE'&&x!=='IR';
- for(const p of origRoster)for(const [dy,pts,slot] of (p.wk||[])){if(dy>d.today)continue;if(dy===d.today){const s=gState(d,p);if(s==='pre'||(pts===0&&!plays(p,dy)&&!tipOf(d,p,dy)))continue;doneToday.add(pk(p));if(s==='live'&&isSt(slot)&&pts!==0&&!out(p)){row(p).ptsProj+=Vg(p,dy)*liveLeft(d,p)}/* only a player who has scored in this game (review Dec 6: an OUT starter with 0 got phantom points) */}const r=row(p);r.g++;if(isSt(slot)&&pts!==0){r.sDone++;r.ptsDone+=pts}}
+ for(const p of origRoster)for(const [dy,pts,slot] of (p.wk||[])){if(dy>d.today)continue;if(dy===d.today){const s=gState(d,p);if(s==='pre'||(pts===0&&!plays(p,dy)&&!tipOf(d,p,dy)))continue;doneToday.add(pk(p));if(s==='live'&&isSt(slot)&&pts!==0&&!out(p)){const lv=Vg(p,dy)*liveLeft(d,p);row(p).ptsProj+=lv;byDay[dy]+=lv}/* only a player who has scored in this game (review Dec 6: an OUT starter with 0 got phantom points) */}const r=row(p);r.g++;if(isSt(slot)&&pts!==0){r.sDone++;r.ptsDone+=pts}}
  const doneSt=new Set(origRoster.filter(p=>doneToday.has(pk(p))&&(p.wk||[]).some(r=>r[0]===d.today&&isSt(r[2]))).map(pk));
  for(let i=d.today;i<7;i++){let lu;
   /* Dec 2 audit fix: today, starters who already played keep their slots; only the slots still open are projected (Buds team 3 had 10 done starters and still got Brook Lopez projected) */
   if(i===d.today&&doneSt.size){const pool=futureRoster.concat(extraFn?extraFn(i):[]).filter(p=>p.slot!=='IR'&&(doneSt.has(pk(p))||(!doneToday.has(pk(p))&&plays(p,i))));lu=optimize(pool,pool.filter(p=>doneSt.has(pk(p))),i)}
   else lu=dayLineup(futureRoster,i,extraFn?extraFn(i):[],ov);
   for(const p of futureRoster.concat(extraFn?extraFn(i):[]))if(plays(p,i)&&p.slot!=='IR'){row(p).gLeft++}
-  lu.forEach(x=>{if(x.p&&!(i===d.today&&doneToday.has(pk(x.p)))){const r=row(x.p);r.sProj++;r.ptsProj+=x.v}})}
+  lu.forEach(x=>{if(x.p&&!(i===d.today&&doneToday.has(pk(x.p)))){const r=row(x.p);r.sProj++;r.ptsProj+=x.v;byDay[i]+=x.v}})}
  const rows=Object.values(R);const tot=rows.reduce((a,r)=>({sDone:a.sDone+r.sDone,ptsDone:a.ptsDone+r.ptsDone,sProj:a.sProj+r.sProj,ptsProj:a.ptsProj+r.ptsProj}),{sDone:0,ptsDone:0,sProj:0,ptsProj:0});
- tot.s=tot.sDone+tot.sProj;tot.pts=tot.ptsDone+tot.ptsProj;tot.avg=tot.s?tot.pts/tot.s:0;tot.max=SLOTS.length*7;
+ tot.byDay=byDay; tot.s=tot.sDone+tot.sProj;tot.pts=tot.ptsDone+tot.ptsProj;tot.avg=tot.s?tot.pts/tot.s:0;tot.max=SLOTS.length*7;
  let open=0;for(let i=d.today;i<7;i++)open+=dayLineup(futureRoster,i,extraFn?extraFn(i):[],ov).filter(x=>!x.p).length;tot.open=open;
  return {rows,tot}}
 function matchupOf(d,teamId){const x=d.matchups.find(m=>m.h===teamId||m.a===teamId);if(!x)return null;return x.h===teamId?{me:x.hp,opp:x.a,oppPts:x.ap}:{me:x.ap,opp:x.h,oppPts:x.hp}}
@@ -1185,7 +1186,7 @@ function keeperScenarios(d){if(!isKeeperLg())return '';const me=MY(d),n=LG().kee
    Every day the page first sees fresh ESPN data it saves, before later games: each player's forecast, this week's matchup forecast, the recommended
    option (policy id) and your roster. A move you did not make has no real outcome; for moves you made, only the players' own points are observable
    (lineup and opponent effects are not), so the decision column is descriptive, never proof. */
-const POLICY_ID='P1-2026-12-02',HUB_VERSION='v88'; // locked baseline Dec 2 - Jan 2; every later change is dated in docs/RULE_CHANGES.md
+const POLICY_ID='P1-2026-12-02',HUB_VERSION='v89'; // locked baseline Dec 2 - Jan 2; every later change is dated in docs/RULE_CHANGES.md
 function recRecord(d){try{const D=decisionOptions(d),b=D.best;return {policy:POLICY_ID,key:b.key,label:b.label,dWins:b.dWins==null?null:+b.dWins.toFixed(3),pHelp:b.pol?+b.pol.pHelp.toFixed(2):null,
  naive:D.naive&&D.naive!==D.base?{label:D.naive.label,dWins:+D.naive.dWins.toFixed(3),pHelp:D.naive.pol?+D.naive.pol.pHelp.toFixed(2):null,moves:D.naive.moves.map(m=>[m.day,m.add?m.add.id:null,m.drop?m.drop.id:null,m.activate?m.activate.id:null])}:null,
  moves:b.moves.map(m=>[m.day,m.add?m.add.id:null,m.drop?m.drop.id:null,m.activate?m.activate.id:null])}}catch(e){return null}}
@@ -1228,8 +1229,8 @@ function scorecard(d){const H=st.vh&&st.vh[st.league];const L=LG();const ws=repo
 const fracLeft=d=>Math.max(0.5,7-d.today)/7;
 // Live forecast for one of this week's matchups, same method for both teams (current rosters, no streaming plan).
 function liveMatchup(d,a,b){const m=d.matchups.find(x=>(x.h===a&&x.a===b)||(x.h===b&&x.a===a));if(!m)return null;const k='lm|'+a+'|'+b;if(memo[k])return memo[k];
- const ta=T(d,a),tb=T(d,b);if(!ta||!tb)return null;const proj=t=>weekBook(d,t.roster.concat(t.gone||[]),t.roster,null).tot.ptsProj;
- const pa=(m.h===a?m.hp:m.ap)+proj(ta),pb=(m.h===b?m.hp:m.ap)+proj(tb);return memo[k]={pa,pb,wp:winProb(pa-pb,weeklySd(d),fracLeft(d))}}
+ const ta=T(d,a),tb=T(d,b);if(!ta||!tb)return null;const proj=t=>weekBook(d,t.roster.concat(t.gone||[]),t.roster,null).tot;
+ const A=proj(ta),B=proj(tb),pa=(m.h===a?m.hp:m.ap)+A.ptsProj,pb=(m.h===b?m.hp:m.ap)+B.ptsProj;return memo[k]={pa,pb,wp:winProb(pa-pb,weeklySd(d),fracLeft(d)),da:A.byDay,db:B.byDay}}
 // Weeks left in this league's regular season: ESPN schedule settings, then the H2H schedule doc, then the assumed NBA season end.
 function weeksLeft(d){d=d||st.data[st.league];const reg=(d&&d.settings&&d.settings.sched&&d.settings.sched.regWeeks)||(st.sched&&st.sched[st.league]&&st.sched[st.league].reg)||LG().playoffs.regWeeks;
  if(reg&&d)return Math.max(1,reg-d.week+1);return Math.max(1,(new Date(SEASON.end+'T00:00:00')-nowT())/6048e5)}
