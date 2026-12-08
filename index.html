@@ -486,7 +486,7 @@ const LEAGUE_CONFIG={
   // verified against ESPN scoringItems 2026-12-02 (re-checked automatically on every refresh)
   scoring:{PTS:1,REB:1.2,AST:1.5,STL:3,BLK:3,TO:-2,FGM:2,FGA:-1,FTM:1,FTA:-1,'3PM':1},
   // user: hub rules. Home fills every empty start: a pickup only has to add points to your lineup that day.
-  mode:'Max points, aggressive streaming (max 5 pickups/week)',maxAdds:5,floor:false,lam:3,sundayMinGain:3,untradeable:[4594268,4432573],untradeableNote:'Anthony Edwards and Paolo Banchero (your rule, Dec 2: never offered; both return before the playoffs)',
+  mode:'Max points, aggressive streaming (ESPN limit, 6 pickups/week; own cap of 5 removed Dec 8)',maxAdds:null,floor:false,lam:3,sundayMinGain:3,untradeable:[4594268,4432573],untradeableNote:'Anthony Edwards and Paolo Banchero (your rule, Dec 2: never offered; both return before the playoffs)',
   playoffs:{teams:6,regWeeks:19},     // verified ESPN 2026-12-02 (fallback; the live snapshot's settings win)
   // assumed: model terms fitted earlier for THIS league's scoring by model_refresh.js (fit and test results are not in this project)
   // tested 2026-12-02 (docs/STREAMING_PREREG.md Test 3, data/eval/home_edge.json): the Nov 19 stat-model edge did not lower error -> weight 0
@@ -668,7 +668,10 @@ const wkExp=p=>{const d=st.data[st.league];let s=0;for(let i=planDay(d);i<7;i++)
    injury tag and the tested rule covers him; later games keep the play rate. Day-to-day and your own setting work as before. Provisional. */
 const NEXT_A=0.335,NEXT_B=0.663;const playedToday=(p,d)=>(p.wk||[]).some(r=>r[0]===d.today&&r[1]!==0);
 const nextGame=(p,d)=>(p.days||[]).find(i=>i>=d.today&&!(i===d.today&&playedToday(p,d))); /* Dec 2 audit fix: a game he already played tonight is not his next game */
-function playChance(p,day,d){d=d||st.data[st.league];const r=playRate(p,d);const nx=nextGame(p,d);if(day==null||nx==null||day!==nx)return r;if(isDTD(p))return r*DTD_PLAY;if(playOverride(p)!=null||p.inj)return r;
+/* Test 28 (pre-registered Dec 8, ADOPTED; GM_LOG 2026-12-08 #2): a player tagged OUT with an ESPN return date whose retRate (Test 20c, absence
+   removed) applies gets that rate as his weekly chance to play on and after his return date (Powell 0.45 -> 0.867). Back-test on 259 returns,
+   first 7 days back: squared points error Home 1608 -> 238, Buds 2936 -> 430 (95% intervals below zero, also without the return game). Reverts with Test 20c. */
+function playChance(p,day,d){d=d||st.data[st.league];if(day!=null&&out(p)){const rr=retRate(p,d);if(rr!=null){const R=retMap()[String(p.id)];if(R&&!R.s&&R.t!=null&&tlDate(d,day)>=R.t)return rr}}const r=playRate(p,d);const nx=nextGame(p,d);if(day==null||nx==null||day!==nx)return r;if(isDTD(p))return r*DTD_PLAY;if(playOverride(p)!=null||p.inj)return r;
  const x=d.avail&&d.avail.p&&d.avail.p[String(pk(p))];return x&&x[3]!==0&&x[8]===1?Math.max(r,Math.min(0.99,+(NEXT_A+NEXT_B*r).toFixed(3))):r}
 const Vg=(p,day)=>{const d=st.data[st.league];const o=day==null?null:oppOn(d,p,day);return o?V(p)*mfUsed(d,o,p.pos):V(p)}; // points IF he plays that day
 function Vd(p,day){if(day==null)return V(p);return Vg(p,day)*playChance(p,day)}
@@ -684,7 +687,20 @@ function outOn(p,day,d){if(!out(p))return false;d=d||st.data[st.league];const r=
  const nx=(p.days||[]).find(i=>i>=d.today&&!(i===d.today&&(p.wk||[]).some(w=>w[0]===d.today&&w[1]!==0)));return nx==null||day<=nx}
 const gamesLeft=(p,d)=>{d=d||st.data[st.league];return (p.days||[]).filter(i=>i>=d.today&&!outOn(p,i,d)).length};
 function plays(p,day){if(LOCKB&&LOCKB.has(pk(p))&&st.data[st.league]&&day===st.data[st.league].today)return false;return (p.days||[]).includes(day)&&!outOn(p,day)} // LOCKB: Test 24 shadow only (free agents whose game already tipped)
-function dayLineup(roster,day,extra=[],ov){const all=roster.concat(extra).filter(p=>p.slot!=='IR'&&plays(p,day)&&!(ov&&ov[day+'|'+pk(p)]==='B'));
+/* Dec 8 (Joe: "players on IR expected to come back" must count): a player in an IR slot tagged OUT counts from ESPN's expected return date
+   (the manager moves him IR → bench that day). With a full roster he replaces the lowest-value active player (true value), as the manager must
+   drop someone; on your own roster that is never a Buds keeper candidate or a never-trade player. Out for season / no date / not yet back: not
+   counted (Edwards Dec 21, Banchero Dec 14 stay out of the week of Dec 7). Used by every daily lineup, so starts, weekly points and win chances
+   count returning players for every team. A DTD or healthy player left on IR is not counted (your own: the IR-check options handle him). */
+function irBackOn(p,day,d){if(p.slot!=='IR'||!out(p))return false;const r=retMap()[String(p.id)];return !!(r&&!r.s&&r.t!=null&&tlDate(d,day)>=r.t)}
+function activePool(list,day,d){d=d||st.data[st.league];const act=list.filter(p=>p.slot!=='IR');const back=d?list.filter(p=>irBackOn(p,day,d)):[];if(!back.length)return act;
+ const over=act.length+back.length-rosterCap();let keep=act;
+ if(over>0){const mine=new Set(MY(d).roster.map(pk));const cut=new Set(act.filter(p=>!(mine.has(pk(p))&&(keepCandidate(d,p)||untradeable(p)))).sort((a,b)=>TV(a)-TV(b)).slice(0,over).map(pk));keep=act.filter(p=>!cut.has(pk(p)))}
+ return keep.concat(back.map(p=>Object.assign({},p,{slot:'BE'})))}
+// your own players due back from IR this week (day >= today), with the drop the forecast assumes when the roster is full
+function myIrReturns(d){const me=MY(d);const out=[];for(const p of me.roster){if(p.slot!=='IR')continue;let day=null;for(let i=d.today;i<7;i++)if(irBackOn(p,i,d)){day=i;break}if(day==null)continue;
+  const pool=activePool(me.roster,day,d);const dropped=me.roster.filter(q=>q.slot!=='IR'&&!pool.some(x=>pk(x)===pk(q)));out.push({p,day,drop:dropped[0]||null,games:(p.days||[]).filter(i=>i>=day&&plays(p,i)).length})}return out}
+function dayLineup(roster,day,extra=[],ov){const all=activePool(roster.concat(extra),day).filter(p=>plays(p,day)&&!(ov&&ov[day+'|'+pk(p)]==='B'));
  return optimize(all,ov?all.filter(p=>ov[day+'|'+pk(p)]==='S'):[],day)}
 const luSum=lu=>lu.reduce((a,x)=>a+(x.p?(x.v??V(x.p)):0),0);
 
@@ -899,6 +915,9 @@ const T=(d,id)=>d.teams.find(t=>t.id===id);
 const MXSLOT={0:'PG',1:'SG',2:'SF',3:'PF',4:'C',5:'G',6:'F',11:'UTIL',12:'BE',13:'IR'},MXORD=[0,1,2,3,4,5,6,11,12,13];
 function mxState(d){st.mxs=st.mxs||{};const s=st.mxs[st.league]=st.mxs[st.league]||{};if(s.week==null||s.week>d.week||s.week<1)s.week=d.week;if(s.day==null)s.day=s.week===d.week?Math.min(6,d.today):0;return s}
 const mxDate=(d,w,di)=>dayYMD(d,di-7*(d.week-w));
+// Dec 8 (Joe): the frozen Monday forecast for this week's matchup (sync/pregame.json, the forecast saved before Monday's first tip). null if not saved.
+function monFc(d,a,b){const P=st.pre&&st.pre[st.league];const e=P&&P[d.weekStart];if(!e||!e.m||(e.wk!=null&&e.wk!==d.week))return null;const r=e.m.find(x=>(x[0]===a&&x[1]===b)||(x[0]===b&&x[1]===a));if(!r)return null;const s=r[0]===a;
+ return {at:e.at,today:e.today,me:s?r[4]:r[5],opp:s?r[5]:r[4],win:s?r[6]:1-r[6],dMe:(s?r[7]:r[8])||null,dOpp:(s?r[8]:r[7])||null}}
 function mxPre(d,w,di){const P=st.pre&&st.pre[st.league];return (P&&P[mxDate(d,w,di)])||null}
 // rows for one team on one day
 function mxRows(d,w,di,mine){const mx=d.mx,W=mx&&mx.weeks&&mx.weeks[w],D=W&&W.days&&W.days[di];const cur=w===d.week,pre=mxPre(d,w,di);const team=cur?(mine?MY(d):T(d,(matchupOf(d,d.myTeam)||{}).opp)):null;
@@ -929,8 +948,12 @@ function matchupTab(d){const S=mxState(d),w=S.week,di=S.day,cur=w===d.week;const
  const cnt=mine=>{let done=0,left=0;for(let i=0;i<7;i++){const r=mxRows(d,w,i,mine);if(!r)continue;const t=mxTotals(r);done+=t.done;left+=t.games-t.done}return [done,left]};const cm=cnt(true),co=cnt(false);
  const final=!cur;const side=(t,pts,proj,c,mine)=>`<div class="mxside ${mine?'me':''}"><div class="k">${h(t.name)}</div><div class="big">${pts==null?'–':f1(pts)}</div><div class="sub">${final?'final':`proj final <b style="color:var(--ink)">${proj==null?'–':f0(proj)}</b>`} · ${c[0]} starts played${final?'':`, ${c[1]} left`}</div></div>`;
  const wp=lm?wpBand(lm.pa-lm.pb,weeklySd(d),fracLeft(d)):null;
+ const monL=(()=>{const M=cur&&lm?monFc(d,me.id,opp.id):null;if(!M)return '';const sg=x=>(x>=0?'+':'−')+Math.abs(Math.round(x));const pc=x=>Math.round(100*x)+'%';
+  const dd=[];for(let i=0;i<d.today;i++){const r=mxRows(d,w,i,true),o=mxRows(d,w,i,false);if(!r&&!o)continue;const a=r?mxTotals(r).act:0,b=o?mxTotals(o).act:0;const k=i-(M.today??0);
+   const ea=M.dMe&&M.dMe[k]!=null?M.dMe[k]:null,eb=M.dOpp&&M.dOpp[k]!=null?M.dOpp[k]:null;dd.push(`${DAYS[i]} you ${f0(a)}${ea!=null?` (Monday expected ${f0(ea)})`:''}, them ${f0(b)}${eb!=null?` (${f0(eb)})`:''}`)}
+  return `<div class="sub" style="margin-top:8px">📌 <b style="color:var(--ink)">Monday's forecast</b> (saved ${h(fdt(M.at))}, before the week's first game): <b style="color:var(--ink)">${f0(M.me)}–${f0(M.opp)}</b>, ${pc(M.win)} to win · <b style="color:var(--ink)">now ${f0(lm.pa)}–${f0(lm.pb)}</b>${wp?', '+pc(wp.p):''} · you ${sg(lm.pa-M.me)}, them ${sg(lm.pb-M.opp)} since Monday${dd.length?`. Played: ${dd.join('; ')}`:''}. The live forecast updates every refresh; Monday's stays as it was.</div>`})();
  const head=`<div class="card mxh"><div class="mxwk"><button class="btn sm" data-mxw="${w-1}" ${w<=1?'disabled':''}>◀</button><b>Week ${w}</b>${cur?' <span class="sub">this week</span>':''}<button class="btn sm" data-mxw="${w+1}" ${w>=d.week?'disabled':''}>▶</button><span class="sub" style="margin-left:auto">ESPN data ${ago(d.updatedAt)} · ${fdt(d.updatedAt)}</span></div>
-  <div class="mxsc">${side(me,sc[0],lm&&lm.pa,cm,true)}<div class="mxvs">vs${wp?`<div class="sub">${h(wp.txt)}</div>`:(final&&sc[0]!=null?`<div class="sub">${sc[0]>sc[1]?'won':sc[0]<sc[1]?'lost':'tied'}</div>`:'')}</div>${side(opp,sc[1],lm&&lm.pb,co,false)}</div>
+  <div class="mxsc">${side(me,sc[0],lm&&lm.pa,cm,true)}<div class="mxvs">vs${wp?`<div class="sub">${h(wp.txt)}</div>`:(final&&sc[0]!=null?`<div class="sub">${sc[0]>sc[1]?'won':sc[0]<sc[1]?'lost':'tied'}</div>`:'')}</div>${side(opp,sc[1],lm&&lm.pb,co,false)}</div>${monL}
   <div class="dayt" style="margin:10px 0 0">${DAYS.map((x,i)=>{const r=mxRows(d,w,i,true),t=r&&mxTotals(r),o=mxRows(d,w,i,false),to=o&&mxTotals(o);const fut=cur&&i>d.today;return `<button class="${i===di?'on':''}" data-mxd="${i}"><b>${cur&&i===d.today?'Today':x}</b><span>${!r?'no games':fut?`${t.games} v ${to?to.games:0} starts`:`${f0(t.act)}–${to?f0(to.act):0}`}</span></button>`}).join('')}</div></div>`;
  // one team's day
  const stTxt=r=>r.dnp?'<span class="inj">did not play</span>':r.inj?`<span class="inj ${r.inj==='OUT'?'':'dtd'}">${h(String(r.inj).replace(/_/g,' '))}</span>`:'';
@@ -1014,9 +1037,9 @@ function weekBook(d,origRoster,futureRoster,ov,extraFn){const R={};const row=p=>
  const doneSt=new Set(origRoster.filter(p=>doneToday.has(pk(p))&&(p.wk||[]).some(r=>r[0]===d.today&&isSt(r[2]))).map(pk));
  for(let i=d.today;i<7;i++){let lu;
   /* Dec 2 audit fix: today, starters who already played keep their slots; only the slots still open are projected (Buds team 3 had 10 done starters and still got Brook Lopez projected) */
-  if(i===d.today&&doneSt.size){const pool=futureRoster.concat(extraFn?extraFn(i):[]).filter(p=>p.slot!=='IR'&&(doneSt.has(pk(p))||(!doneToday.has(pk(p))&&plays(p,i))));lu=optimize(pool,pool.filter(p=>doneSt.has(pk(p))),i)}
+  if(i===d.today&&doneSt.size){const pool=activePool(futureRoster.concat(extraFn?extraFn(i):[]),i,d).filter(p=>doneSt.has(pk(p))||(!doneToday.has(pk(p))&&plays(p,i)));lu=optimize(pool,pool.filter(p=>doneSt.has(pk(p))),i)}
   else lu=dayLineup(futureRoster,i,extraFn?extraFn(i):[],ov);
-  for(const p of futureRoster.concat(extraFn?extraFn(i):[]))if(plays(p,i)&&p.slot!=='IR'){row(p).gLeft++}
+  for(const p of activePool(futureRoster.concat(extraFn?extraFn(i):[]),i,d))if(plays(p,i)){row(p).gLeft++}
   lu.forEach(x=>{if(x.p&&!(i===d.today&&doneToday.has(pk(x.p)))){const r=row(x.p);r.sProj++;r.ptsProj+=x.v;byDay[i]+=x.v}})}
  const rows=Object.values(R);const tot=rows.reduce((a,r)=>({sDone:a.sDone+r.sDone,ptsDone:a.ptsDone+r.ptsDone,sProj:a.sProj+r.sProj,ptsProj:a.ptsProj+r.ptsProj}),{sDone:0,ptsDone:0,sProj:0,ptsProj:0});
  tot.byDay=byDay; tot.s=tot.sDone+tot.sProj;tot.pts=tot.ptsDone+tot.ptsProj;tot.avg=tot.s?tot.pts/tot.s:0;tot.max=SLOTS.length*7;
@@ -1093,8 +1116,8 @@ function seasonBand(d,final,ref){const me=MY(d),u=UNC[LG().key]||UNC.home;const 
 // refW: rest-of-season weeks for the reference roster (normally the current roster; with an ineligible IR player, the roster after the drop his return forces)
 function optionValue(d,moves,refW){const me=MY(d),mu=matchupOf(d,d.myTeam);const sim=simWeek(d,moves);const R0=me.roster.concat(me.gone||[]);
  const pts=mu?mu.me+weekBook(d,R0,[],null,i=>sim.byDay[i]||sim.final).tot.ptsProj:null;const B=tlBase(d);const ref=refW||B.W[me.id];const W=moves.length?teamWeeks(d,me.id,sim.final):ref;
- const cur=Object.assign({},B.cur);if(pts!=null)cur[me.id]=pts;const O=tlOdds(d,Object.assign({},B.W,{[me.id]:W}),cur);const oppP=mu?B.cur[mu.opp]:null;
- return {sim,pts,season:tlSum(W)-tlSum(ref),band:moves.length?seasonBand(d,sim.final):0,wins:O?O[me.id].wins:null,wp:pts!=null&&oppP!=null?wpBand(pts-oppP,weeklySd(d),fracLeft(d)):null,
+ const cur=Object.assign({},B.cur);if(pts!=null)cur[me.id]=pts;const O=tlOdds(d,Object.assign({},B.W,{[me.id]:W}),cur,{bracket:true,rosters:{[me.id]:sim.final}});const oppP=mu?B.cur[mu.opp]:null; /* Dec 8 (policy P2): the bracket is played too, with this option's roster in the playoff weeks, so each option has title odds */
+ return {sim,pts,W,cur,season:tlSum(W)-tlSum(ref),band:moves.length?seasonBand(d,sim.final):0,wins:O?O[me.id].wins:null,title:O&&O[me.id].title!=null?O[me.id].title:null,wp:pts!=null&&oppP!=null?wpBand(pts-oppP,weeklySd(d),fracLeft(d)):null,
   picks:sim.used.filter(m=>m.day<=6).length,drops:sim.moves.filter(m=>m.drop).length}}
 /* Dec 6 (streaming audit #2): every droppable player is tried for each add (was: only the lowest-value one, so Buds tested Mikel Brown Jr. only
    against Meleek Thomas (60%) and never against Daniel Gafford (69%)). Droppable for a lasting move = active (not on IR), not a Buds keeper
@@ -1108,15 +1131,24 @@ function lastingCands(d){if(memo.lc)return memo.lc;const pool=dropPool(d);if(!po
 function lastingDay(d,add,drop){const pd=planDay(d);const g=p=>(p.days||[]).filter(i=>i>=pd&&plays(p,i));const ga=g(add),gd=g(drop);if(ga.length>=gd.length)return pd;const last=Math.max(...gd);return last+1}
 const stepDay=(d,s)=>s.starts.length?Math.min(...s.starts):Math.min(...s.days);
 const recAdd=(d,p)=>{try{return decisionOptions(d).best.moves.some(m=>m.add&&pk(m.add)===pk(p))}catch(e){return true}};
-/* Decision policy P1 (PROVISIONAL, Dec 2; not tuned on outcomes, there are none yet). For each option vs doing nothing:
-   gain  = expected wins added (this week's matchup + simulated rest of season, so a close matchup makes this week's points worth more; a lopsided one, less)
-   cost  = PICK_COST per pickup used this week (a pickup kept in hand covers a surprise injury later in the week) ; the dropped players' lost value is already in gain
-   noise = uncertainty of gain: the season band (80% → sd) plus this week's game-to-game noise, converted to wins at this option's own wins-per-point rate
-   act only if P(gain − cost > 0) ≥ ACT_PROB, else "Do nothing". Among options that pass, the highest gain − cost. */
-const PICK_COST=0.005,ACT_PROB=0.65;
-function policyOf(d,o,base){if(o.key==='nothing'||o.dWins==null)return null;const u=UNC[LG().key]||UNC.home;const wk=(o.pts??0)-(base.pts??0),pts=wk+o.season;
+/* Decision policy P2 (Dec 8, Joe's decision in the audit: "chase the title", any positive edge; replaces P1's 65% bar of Dec 2).
+   gain  = title-odds change: the season simulation (this week's matchup + the real H2H schedule, same random numbers) seeded with ESPN's rule
+           (Buds division winners take seeds 1-2), then the fixed bracket (byes: Home seeds 1-2, Buds seeds 1-3) played with each option's own
+           roster in the playoff weeks. So seed, bye and division value all count; a lasting upgrade also counts in the playoffs, a stream does not.
+   cost  = PICK_COST wins per pickup used this week (a pickup kept in hand covers a surprise injury), converted to title odds at your own rate
+           (titleRate: title odds per expected win, measured by lifting every one of your future weeks by 3%). The dropped players' lost value is in the gain.
+   noise = as P1: the season band (80% -> sd) plus this week's game-to-game noise, in title odds at the option's own rate (shown as "likely to help").
+   act when gain - cost > 0 (more likely than not to help, ACT_PROB 50%); among options that pass, the highest gain - cost.
+   Without title odds (no H2H schedule or playoff weeks) the same rule runs on expected wins. Not tuned on outcomes; reviewed with P1's checks. */
+const PICK_COST=0.005,ACT_PROB=0.5;
+function titleRate(d,base){if(base.title==null||!base.W||!base.cur)return null;const B=tlBase(d),me=MY(d);const W2=base.W.map(x=>x*1.03);
+ const O=tlOdds(d,Object.assign({},B.W,{[me.id]:W2}),base.cur,{bracket:true,rosters:{[me.id]:base.sim.final}});if(!O||O[me.id].title==null)return null;
+ const dw=O[me.id].wins-base.wins,dt=O[me.id].title-base.title;return dw>0.01&&dt>0?dt/dw:null}
+function policyOf(d,o,base,kap){if(o.key==='nothing'||o.dWins==null)return null;const u=UNC[LG().key]||UNC.home;const wk=(o.pts??0)-(base.pts??0),pts=wk+o.season;
  const sdPts=Math.sqrt((o.band/1.2816)**2+(u.c*Math.sqrt(30*Math.abs(wk)))**2);const wpp=Math.abs(o.dWins)/Math.max(1,Math.abs(wk)+Math.abs(o.season)); /* Dec 2 audit fix: when the week's gain and the season's cost cancel, the old rate was 0, so any tiny net gain read as 100% likely */
- const net=o.dWins-PICK_COST*o.picks,sdW=sdPts*wpp;const pHelp=sdW>0?Phi(net/sdW):net>0?1:0;return {net,sdW,pHelp,pts,sdPts}}
+ const sdW=sdPts*wpp;
+ if(o.dTitle!=null&&kap!=null){const tpp=Math.abs(o.dTitle)/Math.max(1,Math.abs(wk)+Math.abs(o.season)),sdT=sdPts*tpp;const net=o.dTitle-kap*PICK_COST*o.picks;const pHelp=sdT>0?Phi(net/sdT):net>0?1:0;return {net,sdW,sdT,pHelp,pts,sdPts,unit:'title',netWins:o.dWins-PICK_COST*o.picks}}
+ const net=o.dWins-PICK_COST*o.picks;const pHelp=sdW>0?Phi(net/sdW):net>0?1:0;return {net,sdW,pHelp,pts,sdPts,unit:'wins',netWins:net}}
 function decisionOptions(d){if(memo.dopt)return memo.dopt;const sp=streamPlan(d);const plans=sp.plans.map(pl=>pl.steps.filter(s=>s.add&&s.p)).filter(x=>x.length);
  const toMoves=st=>{const o=[];let carry=null;st.forEach((s,i)=>{const day=Math.max(planDay(d),stepDay(d,s)),drop=carry||s.drop||null;carry=null;const nx=st[i+1];if(s.p.status==='W'&&nx&&stepDay(d,nx)<=Math.max(day,waiverDay(d,s.p))){carry=drop;return}o.push({day,add:s.p,drop})});return o};
  /* Dec 2 audit fix: the streaming plan is built on your planned roster (adds/drops saved on My Team), but options are simulated from the ESPN
@@ -1142,17 +1174,17 @@ function decisionOptions(d){if(memo.dopt)return memo.dopt;const sp=streamPlan(d)
   const pre=fix([],planDay(d));if(pre){opts.splice(1,0,{key:'fixir',label:`Fix IR only: ${irB.map(p=>p.n).join(', ')} to bench`,moves:pre});
    // the season model already counts his return, so 'do nothing' must also pay for it: from next week, he is active and the lowest-value player is gone
    forced=pre;refW=teamWeeks(d,MY(d).id,simWeek(d,pre.map(m=>Object.assign({},m,{day:7}))).final);opts[0].label=`Do nothing this week (${irB.map(p=>p.n).join(', ')} stays on IR; his return later forces dropping ${pre.map(m=>m.drop.n).join(', ')})`}}
- const vals=opts.map(o=>Object.assign(o,optionValue(d,o.moves,refW)));const base=vals[0];vals.forEach(o=>{o.dWins=o.wins!=null&&base.wins!=null?o.wins-base.wins:null;o.pol=policyOf(d,o,base)});
+ const vals=opts.map(o=>Object.assign(o,optionValue(d,o.moves,refW)));const base=vals[0];const kap=titleRate(d,base);vals.forEach(o=>{o.dWins=o.wins!=null&&base.wins!=null?o.wins-base.wins:null;o.dTitle=o.title!=null&&base.title!=null?o.title-base.title:null;o.pol=policyOf(d,o,base,kap)});
  const legal=vals.slice(1).filter(o=>o.pol&&!o.sim.issues.length&&!o.blocked);
  const pass=legal.filter(o=>o.pol.pHelp>=ACT_PROB&&o.pol.net>0).sort((a,b)=>(b.pol.net-a.pol.net)||(a.picks-b.picks));
  const naive=legal.filter(o=>o.dWins>0).sort((a,b)=>b.dWins-a.dWins)[0]||base; // what "highest expected wins, no uncertainty check" would pick
- memo.dopt={opts:vals,best:pass[0]||base,base,naive};return memo.dopt}
+ memo.dopt={opts:vals,best:pass[0]||base,base,naive,kap};return memo.dopt}
 function decisionCard(d){const D=decisionOptions(d),b=D.best;const f0=x=>x==null?'–':(x>0?'+':x<0?'−':'')+Math.abs(Math.round(x));const fw=x=>x==null?'–':(x>=0?'+':'−')+Math.abs(x).toFixed(2);
  const mv=o=>o.moves.length?o.sim.moves.map(m=>m.activate?`${m.day>6?'after Sun':DAYS[m.day]}: drop ${h(m.drop.n)}, move ${h(m.activate.n)} IR → bench`:`${m.day>6?'after Sun':DAYS[m.day]}: +${h(m.add.n)}${m.waiver?' (waivers, clears that morning)':''}${m.drop?' / −'+h(m.drop.n):''}`).join('<br>'):'no moves';
- const ph=o=>o.pol?`${Math.round(100*o.pol.pHelp)}%`:'–';
+ const ph=o=>o.pol?`${Math.round(100*o.pol.pHelp)}%`:'–';const fT=x=>x==null?'–':(x>=0?'+':'−')+Math.abs(100*x).toFixed(1)+' pts';
  const why=D.base.wins==null?'Expected wins can\'t be computed (H2H schedule not loaded), so no option is recommended over doing nothing.'
-  :b.key==='nothing'?`No option is at least ${Math.round(100*ACT_PROB)}% likely to help once its uncertainty and pickup cost are counted.${D.naive!==D.base?` Ignoring uncertainty, the top option would be “${h(D.naive.label)}” (${fw(D.naive.dWins)} expected wins, ${ph(D.naive)} likely to help).`:''}`
-  :`About ${fw(b.dWins)} expected wins (${ph(b)} likely to help): ${f0(b.pts-D.base.pts)} pts this week, ${f0(b.season)} rest of season (≈${f0(b.season-b.band)} to ${f0(b.season+b.band)}).`;
+  :b.key==='nothing'?`No move raises your title odds once its pickup cost is counted.${D.naive!==D.base?` Best expected-wins option: “${h(D.naive.label)}” (${fw(D.naive.dWins)} expected wins, title odds ${fT(D.naive.dTitle)}).`:''}`
+  :`Title odds ${fT(b.dTitle)} (${(100*(D.base.title||0)).toFixed(1)}% → ${(100*(b.title||0)).toFixed(1)}%), ${fw(b.dWins)} expected wins, ${ph(b)} likely to help: ${f0(b.pts-D.base.pts)} pts this week, ${f0(b.season)} rest of season (≈${f0(b.season-b.band)} to ${f0(b.season+b.band)}).`;
  const irB=irBlocked(d);
  return `<div class="card"><h2>Recommended: ${h(b.label)} <span class="sub">${acqLeft(d)} pickup${acqLeft(d)===1?'':'s'} left · estimates · policy P1 (provisional)</span></h2>${planDay(d)>d.today?`<div class="sub" style="margin:-4px 0 6px">🌙 Planning from <b style="color:var(--ink)">${planDay(d)>6?'next week':DAYS[planDay(d)]}</b>: tonight's games are under way (switches at ${PLAN_SWITCH_HOUR>12?PLAN_SWITCH_HOUR-12:PLAN_SWITCH_HOUR} PM ET), so no move is suggested for today.</div>`:''}<div style="margin:-2px 0 8px">${why}</div>${irB.length?`<div class="dn" style="margin:-4px 0 8px"><b>Requires IR check:</b> ${irB.map(p=>h(p.n)+' ('+(p.inj?h(p.inj.replace(/_/g,' ').toLowerCase()):'healthy')+')').join(', ')} sits on IR. ESPN's help says adds are blocked until he leaves IR; this was not confirmed in ESPN's add flow (not submitted). Options with an add therefore start by moving him to the bench, which needs an extra drop. Check on ESPN before any add.</div>`:''}
  ${(()=>{const show=b.moves.length?b:(D.opts.slice(1).filter(o=>o.sim&&o.sim.moves.some(m=>m.add)&&!o.sim.issues.filter(x=>!/IR check/.test(x)).length).sort((x,y)=>(y.pol?y.pol.pHelp:0)-(x.pol?x.pol.pHelp:0))[0]||null);if(!show)return '';
@@ -1165,11 +1197,11 @@ function decisionCard(d){const D=decisionOptions(d),b=D.best;const f0=x=>x==null
    return `Waiver claim: place it ${pr?`${dn(pr.day)}, right after adding ${h(pr.add.n)}`:'now'}, choosing ${m.drop?h(m.drop.n):'no one'} as the drop (ESPN asks for the drop when you claim). It processes ${dn(cd)} morning${m.day>cd?`; he joins your lineup ${dn(m.day)}`:''}.`};
   const rows=show.sim.moves.map(m=>{const day=m.day>6?'After Sun':DAYS[m.day];if(m.activate)return `<tr><td><b>${day}</b></td><td>${h(m.activate.n)} <span class="sub">IR → bench</span></td><td>${h(m.drop.n)}</td><td class="sub">needed before any add (IR check)</td><td class="r">–</td></tr>`;
    return `<tr><td><b>${day}</b></td><td><a class="pl" data-pm="${h(pk(m.add))}">${h(m.add.n)}</a> <span class="sub">${h(m.add.tm||'')}${m.waiver?' · waivers':''}</span>${m.waiver?`<div class="sub" style="max-width:320px">${how(m)}</div>`:''}</td><td>${m.drop?h(m.drop.n):'<span class="sub">open spot</span>'}</td><td class="sub">${gm(m.add,Math.min(m.day,6))}</td><td class="r"><b>${V(m.add).toFixed(1)}</b></td></tr>`}).join('');
-  return `<h3 class="sec" style="margin-top:2px">Rest-of-week pickups <span class="sub">${show===b?'recommended plan':'not recommended (under '+Math.round(100*ACT_PROB)+'%); best plan if you want to act'}: ${h(show.label)} · ${f0(show.pts-D.base.pts)} pts this week · win chance ${D.base.wp?h(D.base.wp.txt):'–'} → ${show.wp?h(show.wp.txt):'–'}</span></h3>
+  return `<h3 class="sec" style="margin-top:2px">Rest-of-week pickups <span class="sub">${show===b?'recommended plan':'not recommended (does not raise title odds); best plan if you want to act'}: ${h(show.label)} · ${f0(show.pts-D.base.pts)} pts this week · win chance ${D.base.wp?h(D.base.wp.txt):'–'} → ${show.wp?h(show.wp.txt):'–'}</span></h3>
   <table class="tl mv"><tr><th>Day</th><th>Add</th><th>Drop</th><th>His games left this week</th><th class="r">Pts/game</th></tr>${rows}</table>`})()}
  <table class="tl mv"><tr><th>Option</th><th>This week</th><th>Rest of season</th><th>Pickups / drops</th><th>This week's matchup</th><th>Exp. wins</th><th>Likely to help</th></tr>${D.opts.map(o=>`<tr${o===b?' class="best"':''}><td><b>${h(o.label)}</b><div class="sub">${mv(o)}${o.sim.issues.length?' · <span class="dn">'+h(o.sim.issues.join('; '))+'</span>':''}</div></td>
   <td>${o.key==='nothing'?Math.round(o.pts||0):f0(o.pts-D.base.pts)}</td><td>${o.key==='nothing'?'–':`${f0(o.season)} <span class="sub">(≈${f0(o.season-o.band)} to ${f0(o.season+o.band)})</span>`}</td><td>${o.picks} / ${o.drops||0}</td><td class="sub">${o.wp?h(o.wp.txt):'–'}</td><td>${o.key==='nothing'?'–':fw(o.dWins)}</td><td>${o.key==='nothing'?'–':ph(o)}</td></tr>`).join('')}</table>
- <details class="sub" style="margin-top:6px"><summary>How options are compared (policy P1, provisional)</summary>Each option's moves are simulated day by day in order: the dropped player leaves that day; a waiver player plays from the morning ESPN says he clears (today + ${waitDays(d)} days if unknown); moves are assumed made before that day's first game; every day is set as the best legal 10-man lineup with ${h(LG().label)}'s scoring and ESPN eligibility; the final roster carries into the rest of the season (this week's points count once). Expected wins = this week's matchup plus the simulated remaining schedule, so this week's points matter more when the matchup is close. <b>Act only if the option is at least ${Math.round(100*ACT_PROB)}% likely to add expected wins</b> after a cost of ${PICK_COST} wins per pickup (kept for a surprise injury); the uncertainty is the season range (player-level, measured over two weeks) plus this week's game-to-game noise. Dropped players' lost value is already in the season number; Buds keeper candidates are never dropped. These settings are judgment calls, not tuned on outcomes; the weekly review will show whether followed picks beat doing nothing. Another manager can claim any free agent first.</details></div>`}
+ <details class="sub" style="margin-top:6px"><summary>How options are compared (policy P1, provisional)</summary>Each option's moves are simulated day by day in order: the dropped player leaves that day; a waiver player plays from the morning ESPN says he clears (today + ${waitDays(d)} days if unknown); moves are assumed made before that day's first game; every day is set as the best legal 10-man lineup with ${h(LG().label)}'s scoring and ESPN eligibility; the final roster carries into the rest of the season (this week's points count once). Expected wins = this week's matchup plus the simulated remaining schedule, so this week's points matter more when the matchup is close. <b>Policy P2 (Dec 8, your call: chase the title): act on any option that raises your title odds</b> (the season simulation plus the playoff bracket: ESPN seeding${LG().divisions?', division winners on seeds 1-2':''}, byes for seeds 1-${LG().key==='buds'?3:2}, each option's roster in the playoff weeks) after a cost of ${PICK_COST} wins per pickup (kept for a surprise injury), converted at your own title odds per win; "likely to help" is shown for information: the uncertainty is the season range (player-level, measured over two weeks) plus this week's game-to-game noise. Dropped players' lost value is already in the season number; Buds keeper candidates are never dropped. These settings are judgment calls, not tuned on outcomes; the weekly review will show whether followed picks beat doing nothing. Another manager can claim any free agent first.</details></div>`}
 
 /* ---------- Keeper scenarios (Buds): this season vs future, and how the top 4 change under different assumptions ---------- */
 function keeperScenarios(d){if(!isKeeperLg())return '';const me=MY(d),n=LG().keepers;const c=fpCurve(d);const ps=me.roster.filter(p=>kvParts(p)&&kvParts(p).lvl>0);
@@ -1186,7 +1218,7 @@ function keeperScenarios(d){if(!isKeeperLg())return '';const me=MY(d),n=LG().kee
    Every day the page first sees fresh ESPN data it saves, before later games: each player's forecast, this week's matchup forecast, the recommended
    option (policy id) and your roster. A move you did not make has no real outcome; for moves you made, only the players' own points are observable
    (lineup and opponent effects are not), so the decision column is descriptive, never proof. */
-const POLICY_ID='P1-2026-12-02',HUB_VERSION='v89'; // locked baseline Dec 2 - Jan 2; every later change is dated in docs/RULE_CHANGES.md
+const POLICY_ID='P2-2026-12-08',HUB_VERSION='v90'; // locked baseline Dec 2 - Jan 2; every later change is dated in docs/RULE_CHANGES.md
 function recRecord(d){try{const D=decisionOptions(d),b=D.best;return {policy:POLICY_ID,key:b.key,label:b.label,dWins:b.dWins==null?null:+b.dWins.toFixed(3),pHelp:b.pol?+b.pol.pHelp.toFixed(2):null,
  naive:D.naive&&D.naive!==D.base?{label:D.naive.label,dWins:+D.naive.dWins.toFixed(3),pHelp:D.naive.pol?+D.naive.pol.pHelp.toFixed(2):null,moves:D.naive.moves.map(m=>[m.day,m.add?m.add.id:null,m.drop?m.drop.id:null,m.activate?m.activate.id:null])}:null,
  moves:b.moves.map(m=>[m.day,m.add?m.add.id:null,m.drop?m.drop.id:null,m.activate?m.activate.id:null])}}catch(e){return null}}
@@ -1515,7 +1547,7 @@ function nwActs(d,R0){const back=R0.filter(p=>p.slot==='IR').filter(p=>{if(p.inj
    let bv=-1e9;for(const q of cands){const A=acts.concat([{day:x.day,activate:x.p,drop:q}]);const S=simNext(d,arguments[3]||R0,fixed.concat(A),[]);const v=S.pts+tlSum(teamWeeks(d,MY(d).id,S.final).slice(1));if(v>bv){bv=v;drop=q}}}
   acts.push({day:x.day,activate:x.p,drop});R=R.filter(p=>!drop||pk(p)!==pk(drop)).map(p=>pk(p)===pk(x.p)?Object.assign({},p,{slot:'BE'}):p)}
  return acts}
-/* Next-week options, scored exactly like this week's (policy P1): expected wins over the rest of the season, the 65% "likely to help" bar, the
+/* Next-week options (policy P2's rule on expected wins: act on any positive edge; this week's options use title odds): expected wins over the rest of the season, the
    pickup cost, and the pickup cap. Next week's points come from the day-by-day lineups above; later weeks from the season model on the final roster.
    Base = no pickups next week (returning players still activated). */
 function nextWeekOptions(d,nb){if(memo.nxo)return memo.nxo;const me=MY(d);const has=nb&&nb.sim&&nb.moves.length;
@@ -1555,7 +1587,7 @@ function engineSummary(d){const E=moveEngine(d);const D=E.now,N=E.next;
   first:E.moves[0]?engMove(d,E.moves[0]):'No move'}}
 // The same card on My Team, Matchup, Streaming and Sunday Plan.
 function engineStrip(d){const S=engineSummary(d);
- return `<div class="card eng" style="border-color:var(--acc)"><h2>Recommended moves <span class="sub">one engine for every tab · policy P1: act only at ${Math.round(100*ACT_PROB)}%+ · data ${h(fdt(d.updatedAt))}</span></h2>
+ return `<div class="card eng" style="border-color:var(--acc)"><h2>Recommended moves <span class="sub">one engine for every tab · policy P2: any move that raises title odds · data ${h(fdt(d.updatedAt))}</span></h2>
  ${S.moves.length?S.moves.map((x,i)=>`<div class="pick"><span>${i+1}. <b>${h(x)}</b></span></div>`).join(''):'<div class="pick"><span><b>Do nothing</b> <span class="sub">no move is at least 65% likely to help</span></span></div>'}
  ${S.nums.map(x=>`<div class="sub" style="margin-top:4px">${h(x)}</div>`).join('')}<div class="sub" style="margin-top:4px">${h(S.caps)}</div></div>`}
 /* ===== Decision record (Dec 6; Joe's item 5, streaming audit #4): every day the refresh task saves what the engine recommended and every option it
@@ -1674,7 +1706,7 @@ function sundayPlan(d){const TW=towelCard(d,'next');const E=moveEngine(d),N=E.ne
  ${d.today<5&&!stale?`<div class="note" style="margin:0 0 8px">Preview. Check again Saturday or Sunday, after injury news, before making moves.</div>`:''}
  <div class="tiles">
   <div class="tile"><div class="k">Pickups next week</div><div class="v">${N.carried+o.picks}<span class="sub"> of ${N.cap>=99?'∞':N.cap}</span></div><div class="d">ESPN allows ${acqLimit(d,1)??'?'} (NBA games on ${espnGameDays(d,1)} days)${L.maxAdds?`, your cap ${L.maxAdds}`:''}${N.carried?` · ${N.carried} used by the move after Sunday`:''}</div></div>
-  <div class="tile"><div class="k">Likely to help</div><div class="v">${o.pol?Math.round(100*o.pol.pHelp)+'%':'–'}</div><div class="d">${o.key==='nothing'?(show&&show.pol?`best stream ${Math.round(100*show.pol.pHelp)}%: under ${Math.round(100*ACT_PROB)}%, not recommended`:'no pickup plan'):`${(o.dWins>=0?'+':'−')+Math.abs(o.dWins).toFixed(2)} expected wins`}</div></div>
+  <div class="tile"><div class="k">Likely to help</div><div class="v">${o.pol?Math.round(100*o.pol.pHelp)+'%':'–'}</div><div class="d">${o.key==='nothing'?(show&&show.pol?`best stream ${Math.round(100*show.pol.pHelp)}%: does not raise title odds`:'no pickup plan'):`${(o.dWins>=0?'+':'−')+Math.abs(o.dWins).toFixed(2)} expected wins`}</div></div>
   <div class="tile"><div class="k">Points next week</div><div class="v ${o.pts-B.pts>0.5?'up':''}">${f0(o.pts-B.pts)}</div><div class="d">projected ${o.pts.toFixed(0)} vs ${B.pts.toFixed(0)} with no pickups · starts ${sA} vs ${sB}</div></div></div>
  <div class="nwd">${days.map(i=>`<div class="${stA[i]>stB[i]?'gain':''}"><b>${DAYS[i]}</b>${P.nGames[i]} NBA games<br><span class="${stA[i]<SLOTS.length?'dn':'up'}">${stA[i]}/${SLOTS.length}</span> starting${stA[i]>stB[i]?`<br><span class="sub">was ${stB[i]}</span>`:''}</div>`).join('')}</div>
  <h3 class="sec">Moves, in order <span class="sub">${o.key==='nothing'?'no pickups recommended for next week':h(o.label)}</span></h3>
@@ -1684,7 +1716,7 @@ function sundayPlan(d){const TW=towelCard(d,'next');const E=moveEngine(d),N=E.ne
    <div><b class="up">${m.activate?'IR → bench':'Add'}</b> ${rtB(who,1)} <a class="pl" data-pm="${h(pk(who))}">${h(who.n)}</a> <span class="sub">${h(who.tm)} · ${h(who.elig||who.pos)}${m.activate?` · back from injury (ESPN return date) · plays ${dl(nwG(d,Object.assign({},who,{slot:'BE'})).filter(i=>i>=k))} · not a pickup`:m.starts?` · starts for you ${dl(m.starts.map(i=>i-7))}`:m.set==='now'?' · lasting upgrade from the Recommended card (uses 1 of next week\'s pickups)':''}${m.waiver||who.status==='W'?' · on waivers: put the claim in a day early':''}${who.inj?' · '+h(who.inj.replace(/_/g,' ')):''}</span></div></div>
    <div class="mvpts">${m.pts!=null?`<b class="up">+${m.pts.toFixed(0)}</b><span class="sub">pts</span>`:''}</div></div>`}).join('')||`<div class="pick"><span class="up">No moves next week.</span></div>`}
  ${o.key==='nothing'&&show?`<details class="sub" style="margin-top:6px"><summary>Not recommended: ${h(show.label)} (${show.pol?Math.round(100*show.pol.pHelp):'–'}% likely to help, ${f0(show.pts-B.pts)} pts next week, ${f0(show.season)} rest of season)</summary>${show.moves.map(m=>`<div>${h(engMove(d,m))} <span class="sub">+${(m.pts||0).toFixed(0)} pts</span></div>`).join('')}</details>`:''}
- <div class="note">One engine: these moves are the Recommended card's (this week's pick, including a lasting move dated after Sunday) followed by next week's best option, scored on expected wins with the same ${Math.round(100*ACT_PROB)}% bar and pickup cost. Next week's options are built on your roster after this week's pick, within ${N.cap>=99?'no':N.cap} pickup${N.cap===1?'':'s'} (ESPN's limit for next week${L.maxAdds?' and your cap':''}). Players back from injury come off IR on their ESPN return date. Droppable = outside your core lineup${isKeeperLg()?', not a keeper candidate':''}, never ${h((L.untradeableNote||'').split(' (')[0])}; a pickup only counts on days he would start.</div></div>`;
+ <div class="note">One engine: these moves are the Recommended card's (this week's pick, including a lasting move dated after Sunday) followed by next week's best option, scored on expected wins (this week's moves are scored on title odds) with the same rule: act on any positive edge after the pickup cost. Next week's options are built on your roster after this week's pick, within ${N.cap>=99?'no':N.cap} pickup${N.cap===1?'':'s'} (ESPN's limit for next week${L.maxAdds?' and your cap':''}). Players back from injury come off IR on their ESPN return date. Droppable = outside your core lineup${isKeeperLg()?', not a keeper candidate':''}, never ${h((L.untradeableNote||'').split(' (')[0])}; a pickup only counts on days he would start.</div></div>`;
  const dropCard=`<div class="card"><h2>Droppable players <span class="sub">the only ones this plan will drop</span></h2>
  ${P.drops.map(p=>{const m=nxMoves.map(x=>({drop:x.drop,days:[x.day-7]})).find(s=>s.drop&&String(pk(s.drop))===String(pk(p)));const gg=nwG(d,p);return prow(d,p,{badge:p.slot,mid:`<span class="sub">Next week: <b style="color:var(--ink)">${gg.length} game${gg.length===1?'':'s'}</b> (${dl(gg)})${b2bOf(gg)?' · B2B':''}</span>`,val:m?`<b class="dn">Drop ${DAYS[m.days[0]]}</b>`:'<b class="up">Keep</b>'})}).join('')||'<div class="sub">Nobody can be dropped.</div>'}</div>`;
  const faCard=`<div class="card"><h2>Best schedules on waivers next week <span class="sub">most games × value · B2B = back-to-back</span></h2>
@@ -1714,7 +1746,7 @@ function posCard(d){const P=st.posTab||'ALL';const R=posRanks(d);const mine=myRo
 function tonight(d){const o=sopts();const sp=streamPlan(d);const t=MY(d);const day=d.today;const mu=matchupOf(d,d.myTeam);const opp=mu?T(d,mu.opp):null;
  const teamsOn=Object.keys(d.sched||{}).filter(k=>(d.sched[k]||[]).some(g=>g[0]===day));const games=Math.round(teamsOn.length/2);const light=games<=4;
  const myLU=dayLineup(sp.futureFn(day),day,[],o.ov).filter(x=>x.p);const curLU=dayLineup(myRoster(d),day,[],o.ov).filter(x=>x.p);
- const oppStart=opp?Math.min(opp.roster.filter(p=>p.slot!=='IR'&&plays(p,day)).length,SLOTS.length):0;
+ const oppStart=opp?dayLineup(opp.roster,day).filter(x=>x.p).length:0; /* Dec 8: legal starts (positions, IR returns), was players with a game capped at the slot count */
  const adds=[],later=[];sp.plans.forEach(pl=>pl.steps.forEach(s=>{if(!s.add)return;const dd=s.starts.length?s.starts[0]:s.days[0];if(dd===day)adds.push(s);else if(dd>day)later.push({dd,s})}));later.sort((a,b)=>a.dd-b.dd);
  const espnSlot=p=>p.slotToday||p.slot;const bestIds=new Set(myLU.map(x=>String(pk(x.p))));
  const fixStart=t.roster.filter(p=>bestIds.has(String(pk(p)))&&espnSlot(p)==='BE');
@@ -2406,7 +2438,7 @@ function sxTiles(d){const E=moveEngine(d),D=E.now,b=D.best,B=D.base;const act=b.
  const wp=o=>o&&o.wp?Math.round(100*o.wp.p):null;const w0=wp(B),w1=wp(b);
  const t=(k,v,s,c)=>`<div class="sx-tile"><div class="k">${k}</div><div class="v ${c||''}">${v}</div><div class="s">${s||''}</div></div>`;
  return `<div class="sx-tiles">${t('Win chance',w1!=null?w1+'%':'–',act&&w0!=null&&w1!==w0?`was ${w0}%`:'this matchup')}
- ${act&&Math.round(b.pts-B.pts)!==0?t('This week',sxS(b.pts-B.pts),'points',b.pts-B.pts>=0?'up':'dn'):t('Likely to help',act?Math.round(100*b.pol.pHelp)+'%':'–',act?`bar is ${Math.round(100*ACT_PROB)}%`:'no move',act?'up':'')}
+ ${act&&Math.round(b.pts-B.pts)!==0?t('This week',sxS(b.pts-B.pts),'points',b.pts-B.pts>=0?'up':'dn'):t('Likely to help',act?Math.round(100*b.pol.pHelp)+'%':'–',act?(b.dTitle!=null?`title odds ${(b.dTitle>=0?'+':'−')+Math.abs(100*b.dTitle).toFixed(1)} pts`:'positive edge'):'no move',act?'up':'')}
  ${t('Season',act?sxS(b.season):'0',act?'points':'no move',act?(b.season>=0?'up':'dn'):'')}
  ${t('Pickups left',acqLeft(d),`next week ${E.next.left} of ${E.next.cap>=99?'∞':E.next.cap}`)}</div>`}
 function sxAlts(d){const E=moveEngine(d),D=E.now;const used=new Set([D.best]);
@@ -2417,7 +2449,7 @@ function sxAlts(d){const E=moveEngine(d),D=E.now;const used=new Set([D.best]);
   return `<div class="sx-ac"><div class="ln"><span class="in">＋ ${h(nm(ins))}</span></div>${outs.length?`<div class="ln"><span class="out">− ${h(nm(outs))}</span></div>`:''}
   <div class="nums"><span><b>${Math.round(100*o.pol.pHelp)}%</b> likely</span><span><b>${sxS(o.pts-D.base.pts)}</b> wk</span><span><b>${sxS(o.season)}</b> season</span></div></div>`}).join('')}</div>`}
 function sxMoves(d){const E=moveEngine(d);const cards=E.moves.map(m=>sxMove(d,m,m.set==='next'?E.next.best:E.now.best,m.set==='next'?E.next.base:E.now.base)).join('');
- const hold=`<div class="sx-mv sx-hold"><div class="v">Hold</div><div class="s">No pickup is ${Math.round(100*ACT_PROB)}%+ likely to help right now</div></div>`;
+ const hold=`<div class="sx-mv sx-hold"><div class="v">Hold</div><div class="s">No pickup raises your title odds right now</div></div>`;
  return sxTiles(d)+(cards||hold)+sxAlts(d)}
 function sxFA(d){const mode=st.sxSort||'week';const val=p=>mode==='week'?TV(p)*gamesLeft(p,d)*playRate(p,d):tlGV(d,p);
  const E=moveEngine(d);const rec=new Set(E.moves.filter(m=>m.add).map(m=>pk(m.add)));
@@ -3005,7 +3037,7 @@ function doNowBar(d){const E=moveEngine(d),D=E.now,N=E.next,L=LG();const sg=x=>(
  const rows=grp.map(m=>(m.activate?sxRow(d,'ir',m.activate,''):sxRow(d,m.waiver?'claim':'add',m.add,m.waiver?'waiver':''))+(m.drop?sxRow(d,'drop',m.drop,''):'')).join('');
  const nums=o&&o.pol&&o.key!=='nothing'?`<span class="sx-chip up">${Math.round(100*o.pol.pHelp)}% likely to help</span>${o.dWins!=null?`<span class="sx-chip ${o.dWins>=0?'up':'dn'}">${(o.dWins>=0?'+':'−')+Math.abs(o.dWins).toFixed(2)} wins</span>`:''}<span class="sx-chip">${sg(o.pts-base.pts)} pts ${first.set==='next'?'next wk':'this wk'}</span><span class="sx-chip">${sg(o.season)} season</span>`:'';
  return `<div class="dnb ${first?(now?'go':'wait'):'hold'}"><div class="dnb-h"><span class="dnb-k">${first?(now?'Do this now':'Next move · '+h(engDay(d,first.day))):'Nothing to do'}</span>${first&&now&&first.day>d.today?`<span class="pill acc">for ${h(engDay(d,first.day))}</span>`:''}<span class="dnb-m">${h(L.label)} · data ${h(ago(d.updatedAt))}</span></div>${grp.length?`<div class="dnb-s">${grp.map(m=>h(engMove(d,m))).join(' · ')}</div>`:''}
- ${first?`${rows}<div class="sx-foot">${nums}<a class="sx-go" href="${esp(first)}" target="_blank" rel="noopener">Open ESPN</a></div>`:`<div class="dnb-0">No move is ${Math.round(100*ACT_PROB)}%+ likely to help. Keep your lineup set.</div>`}
+ ${first?`${rows}<div class="sx-foot">${nums}<a class="sx-go" href="${esp(first)}" target="_blank" rel="noopener">Open ESPN</a></div>`:`<div class="dnb-0">No move raises your title odds. Keep your lineup set.</div>`}
  ${claims.length?`<div class="dnb-l">${claims.map(h).join('<br>')}</div>`:''}
  ${rest.length?`<div class="dnb-l"><b>Then:</b> ${rest.map(m=>h(engMove(d,m))).join(' · ')}</div>`:''}
  ${chk.length?`<div class="dnb-l dnb-w">${chk.map(h).join('<br>')}</div>`:''}
