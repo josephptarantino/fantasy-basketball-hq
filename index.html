@@ -437,6 +437,13 @@ details>summary{cursor:pointer}
 .sx-foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
 .sx-chip{font:700 12px var(--f);padding:3px 9px;border-radius:20px;background:var(--soft);color:var(--ink)}.sx-chip.up{color:var(--good)}.sx-chip.dn{color:var(--bad)}.sx-chip.w{color:var(--warn)}
 a.sx-go{margin-left:auto;font:700 12px var(--f);padding:6px 12px;border-radius:8px;background:var(--acc);color:#05080c;text-decoration:none}
+.why{margin:6px 0}.why>summary{cursor:pointer;font-size:12px;color:var(--mute);list-style:none;display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:10px}.why>summary::-webkit-details-marker{display:none}.why[open]>summary{margin-bottom:4px}
+.dnb{background:linear-gradient(180deg,rgba(46,230,255,.10),rgba(46,230,255,.02));border:2px solid var(--acc);border-radius:16px;padding:14px;margin-bottom:12px}
+.dnb.hold{border-color:var(--line);background:var(--card)}.dnb.wait{border-color:rgba(46,230,255,.45)}
+.dnb-h{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}.dnb-k{font:800 20px var(--f);letter-spacing:.02em;text-transform:uppercase;color:var(--acc)}
+.dnb.hold .dnb-k{color:var(--ink)}.dnb-m{margin-left:auto;font-size:12px;color:var(--mute)}
+.dnb-s{font-weight:700;font-size:14px;margin:0 0 4px}.dnb-0{font-size:15px;padding:4px 0}.dnb-l{font-size:13px;margin-top:8px;line-height:1.45}.dnb-w{color:var(--warn)}
+.dnb-f{font-size:12px;color:var(--mute);margin-top:10px;display:flex;flex-wrap:wrap;gap:4px;align-items:baseline}.dnb-in{display:inline}.dnb-in summary{display:inline;cursor:pointer;color:var(--warn)}
 .sx-hold{text-align:center;padding:26px 14px}.sx-hold .v{font:800 28px var(--f)}.sx-hold .s{color:var(--mute);font-size:13px;margin-top:4px}
 .sx-h{font:800 12px var(--f);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:18px 0 8px}
 .sx-alt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -846,14 +853,19 @@ async function logForecast(d){if(!db||db.readOnly||!d||!d.updatedAt)return;const
  if(Date.now()-new Date(d.updatedAt)>14*36e5)return; // only fresh data (a forecast logged late would leak results)
  await new Promise(r=>setTimeout(r,4000));const lk=LEAGUES.find(l=>l.espnId===+d.leagueId);if(!lk||st.data[lk.key]!==d||lk.key!==st.league||fcLogged[k])return; // only the snapshot still shown after loading settles
  fcLogged[k]=1;try{const ref=db.doc('forecastlog/'+k);const cur=ref.get?await ref.get().catch(()=>null):null;const v=cur&&(cur.data?cur.data():cur);if(v&&v.dataAt)return;await ref.set(forecastSnapshot(d))}catch(e){}}
-function render(){try{render0();warmSoon();if(st.data[st.league]){setTimeout(()=>logForecast(st.data[st.league]),0);setTimeout(()=>saveSnapshot(st.data[st.league]),0)}const m=document.getElementById('main');if(m&&st.data[st.league]){m.insertAdjacentHTML('beforeend',srcFoot());m.insertAdjacentHTML('afterbegin',st.tab==='team'?rosWarn():rosBar())}}catch(e){const m=document.getElementById('main');if(m)m.innerHTML='<div class="empty">Error: '+String(e&&e.stack||e).replace(/</g,'&lt;').slice(0,600)+'</div>'}}
+function render(){try{render0();warmSoon();if(st.data[st.league]){setTimeout(()=>logForecast(st.data[st.league]),0);setTimeout(()=>saveSnapshot(st.data[st.league]),0)}const m=document.getElementById('main');if(m&&st.data[st.league]){m.insertAdjacentHTML('beforeend',srcFoot());m.insertAdjacentHTML('afterbegin',doNowBar(st.data[st.league]))}}catch(e){const m=document.getElementById('main');if(m)m.innerHTML='<div class="empty">Error: '+String(e&&e.stack||e).replace(/</g,'&lt;').slice(0,600)+'</div>'}}
 function render0(){const d=st.data[st.league];if(d)memoFor(memoKey(d));else if(memo._lg!==st.league)memo={_lg:st.league};chrome();const m=document.getElementById('main');
- if(!d){m.innerHTML='<div class="empty">No data yet for this league. Tap Refresh, or wait for the next scheduled refresh (8am / 5pm ET).</div>';return}
+ if(!d){m.innerHTML='<div class="empty">No data yet for this league. Tap Refresh, or wait for the next refresh (every 30 min, 7 AM–midnight ET).</div>';return}
  if(d.today==null){const now=new Date(new Date().toLocaleString('en-US',{timeZone:'America/New_York'}));d.today=Math.max(0,Math.min(6,Math.floor((now-new Date(d.weekStart+'T00:00:00'))/864e5)))}
  SLOTS=(d.slots&&d.slots.length)?d.slots:['PG','SG','SF','PF','C','G','F','UTIL','UTIL','UTIL'];
  memoFor(memoKey(d)); /* again: d.today may have just been filled in */
- m.className='t-'+st.tab;const fn=TAB_FN()[st.tab];(memo._w||(memo._w={}))[st.tab]=1;try{m.innerHTML=fn(d)}catch(err){console.error(err);m.innerHTML=`<div class="card"><h2 class="dn">This tab hit an error</h2><div class="sub">${h(err&&err.message)}</div><div class="note">Other tabs still work. Tell Claude this message.</div></div>`}
+ m.className='t-'+st.tab;const fn=TAB_FN()[st.tab];(memo._w||(memo._w={}))[st.tab]=1;try{m.innerHTML=foldNotes(fn(d))}catch(err){console.error(err);m.innerHTML=`<div class="card"><h2 class="dn">This tab hit an error</h2><div class="sub">${h(err&&err.message)}</div><div class="note">Other tabs still work. Tell Claude this message.</div></div>`}
 }
+/* Dec 7 audit (Joe: "remove unnecessary wording"): every long explanation note (over 140 characters of text) folds behind a "why?" tap. Display only. */
+function foldNotes(html){const tag='<div class="note"';let out='',i=0;for(;;){const j=html.indexOf(tag,i);if(j<0)return out+html.slice(i);
+ const k=html.indexOf('>',j)+1;let depth=1,p=k;while(depth&&p<html.length){const a=html.indexOf('<div',p),b=html.indexOf('</div>',p);if(b<0){p=html.length;break}if(a>=0&&a<b){depth++;p=a+4}else{depth--;p=b+6}}
+ const inner=html.slice(k,p-6);const long=inner.replace(/<[^>]+>/g,'').length>140;
+ out+=html.slice(i,j)+(long?`<details class="why"><summary>why?</summary>${html.slice(j,k)}${inner}</div></details>`:html.slice(j,p));i=p}}
 const TAB_FN=()=>({decide:decideTab,team,matchup:matchupTab,stream:streamAll,next:sundayPlan,trades,power,proj:projected,league:leagueAll});
 /* Dec 7 speed (Joe: tabs and league switches lag): while the page is idle, work out the other tabs of both leagues one at a time, so their
    numbers are already in that league's cache (MEMOS) when tapped. Each step runs a tab's own builder and throws the HTML away; the
@@ -945,7 +957,7 @@ function matchupTab(d){const S=mxState(d),w=S.week,di=S.day,cur=w===d.week;const
    ${sec('Bench <span class="sub">not scored</span>',ord.filter(r=>r.slot===12))}${sec('IR <span class="sub">not scored</span>',ord.filter(r=>r.slot===13))}
    <div class="mxins"><div class="k">Lineup insights</div>${ins.join('')||'<div class="sub">Nothing to show for this day.</div>'}</div></div>`};
  const stamp=past||today?(pre?`Our column for played games: forecast saved <b>${fdt(pre.at)}</b>, before that day's first tip.`:'<b>No pregame forecast saved</b> for this date (saved forecasts start Dec 2, 2026).')+' Lineups are ESPN\'s actual slots for that day.':'Future day: live forecast, rosters in their current ESPN slots. No actual results yet.';
- return `${cur?engineStrip(d):''}${head}<div class="card"><div class="sub" style="margin:-2px 0 8px">${DAYS[di]} ${mxDate(d,w,di)} · ${stamp} Tap a player for details. ESPN column = ESPN's season per-game projection (ESPN publishes no per-game number).</div><div class="mxg">${col(me,true)}${col(opp,false)}</div></div>`}
+ return `${head}<div class="card"><div class="sub" style="margin:-2px 0 8px">${DAYS[di]} ${mxDate(d,w,di)} · ${stamp}</div><div class="mxg">${col(me,true)}${col(opp,false)}</div></div>`}
 /* ---------- pickups log + grades ---------- */
 // Grade = how the move looks now: value of who came in vs who went out, and vs a typical free agent (10th-best healthy FA).
 const GB=[[9,'A+'],[6,'A'],[4.5,'A-'],[3,'B+'],[1.5,'B'],[0.5,'B-'],[-0.5,'C+'],[-1.5,'C'],[-2.5,'C-'],[-4.5,'D'],[-1e9,'F']];
@@ -1654,7 +1666,7 @@ function sundayPlan(d){const TW=towelCard(d,'next');const E=moveEngine(d),N=E.ne
  const show=o.key!=='nothing'?o:N.opts.slice(1).sort((x,y)=>(y.pol?y.pol.pHelp:0)-(x.pol?x.pol.pHelp:0))[0]||null;
  const stale=Date.now()-new Date(d.updatedAt)>36*36e5;const f0=x=>(x>=0?'+':'−')+Math.abs(Math.round(x));
  const nxMoves=E.moves.filter(m=>m.day>=7);const stA=o.sim.starts,stB=B.sim.starts;const sA=tlSum(stA),sB=tlSum(stB);
- const head=`<div class="card" style="border-color:var(--acc)"><h2>Sunday plan: next week <span class="sub">${nwDate(d,0)} – ${nwDate(d,6)} · ${h(L.label)} · same engine as the Recommended card · act only at ${Math.round(100*ACT_PROB)}%+</span></h2>
+ const head=`<div class="card" style="border-color:var(--acc)"><h2>Sunday plan: next week <span class="sub">${nwDate(d,0)} – ${nwDate(d,6)}</span></h2>
  ${stale?`<div class="fitbox" style="border-color:var(--warn)">⚠️ This plan is built from data pulled ${fdt(d.updatedAt)}. It updates itself after the next refresh.</div>`:''}
  ${d.today<5&&!stale?`<div class="note" style="margin:0 0 8px">Preview. Check again Saturday or Sunday, after injury news, before making moves.</div>`:''}
  <div class="tiles">
@@ -1674,7 +1686,7 @@ function sundayPlan(d){const TW=towelCard(d,'next');const E=moveEngine(d),N=E.ne
  ${P.drops.map(p=>{const m=nxMoves.map(x=>({drop:x.drop,days:[x.day-7]})).find(s=>s.drop&&String(pk(s.drop))===String(pk(p)));const gg=nwG(d,p);return prow(d,p,{badge:p.slot,mid:`<span class="sub">Next week: <b style="color:var(--ink)">${gg.length} game${gg.length===1?'':'s'}</b> (${dl(gg)})${b2bOf(gg)?' · B2B':''}</span>`,val:m?`<b class="dn">Drop ${DAYS[m.days[0]]}</b>`:'<b class="up">Keep</b>'})}).join('')||'<div class="sub">Nobody can be dropped.</div>'}</div>`;
  const faCard=`<div class="card"><h2>Best schedules on waivers next week <span class="sub">most games × value · B2B = back-to-back</span></h2>
  ${P.pool.slice(0,10).map(p=>{const gg=nwG(d,p);return prow(d,p,{sub:p.own!=null?p.own+'% rostered':'',mid:`<span class="sub"><b style="color:var(--ink)">${gg.length} games</b>: ${dl(gg)}${b2bOf(gg)?' · <b class="up">B2B</b>':''}</span>`,val:`<b>${TV(p).toFixed(1)}</b><div class="sub">FP/G</div>`})}).join('')||'<div class="sub">No healthy free agents with games next week.</div>'}</div>`;
- return engineStrip(d)+b2bBoard(d)+TW+head+b2bFA(d)+sect('nwdrops','Droppable players (the only ones this plan drops)',()=>dropCard,false)}
+ return b2bBoard(d)+TW+head+b2bFA(d)+sect('nwdrops','Droppable players (the only ones this plan drops)',()=>dropCard,false)}
 
 /* ---------- My players by position: positional + overall rank among every player in the league pool ---------- */
 function posRanks(d){if(memo.pr)return memo.pr;const s=new Map();d.teams.forEach(t=>t.roster.forEach(p=>s.set(pk(p),p)));FA(d).forEach(p=>{if(!s.has(pk(p)))s.set(pk(p),p)});
@@ -1919,7 +1931,10 @@ function team(d){const t=MY(d);const mu=matchupOf(d,d.myTeam);const o=sopts();
   <div class="wl"><span><b style="color:#fff">${h(B.txt)}</b> <span style="opacity:.8">estimate</span></span><span class="${win?'w':'l'}">${win?'Win':'Lose'} by <b>${Math.abs(myP-opP).toFixed(0)}</b></span></div></div>
   <div class="kp"><div><b>${book.tot.sProj}</b>starts left</div><div><b>${ob.tot.sProj}</b>their starts left</div><div><b>${acqLeft(d)}</b>adds left</div></div>
   <details class="how"><summary>How sure is this?</summary>Current rosters, before planned pickups. Each total ±${spread.toFixed(0)} (one typical miss; estimated spread, not calibrated against the hub's own forecasts).</details></div>`}
- return gmBox()+engineStrip(d)+score+rosterDays(d)} /* Dec 6 (audit #1): the engine's moves under the GM brief, same card as Matchup, Streaming and Sunday Plan */
+ return gmToday()+score+rosterDays(d)}
+/* Dec 7 audit: the GM brief shows open only when written today; an older brief folds into one line (the Do-this-now bar has the live move) */
+function gmToday(){const g=st.gm;const etD=x=>new Date(x).toLocaleDateString('en-CA',{timeZone:'America/New_York'});if(!g||!g.at||etD(g.at)===etD(Date.now()))return gmBox();
+ return `<details class="card" style="padding:10px 14px"><summary class="sub">GM brief: ${h(ago(g.at))} (not today)</summary>${gmBox()}</details>`} /* Dec 6 (audit #1): the engine's moves under the GM brief, same card as Matchup, Streaming and Sunday Plan */
 function rosterDays(d){const t=MY(d);const day=st.rd??Math.min(6,planDay(d));const order=['PG','SG','SF','PF','C','G','F','UTIL','BE','IR'];
  const wkOf=(p,i)=>(p.wk||[]).find(r=>r[0]===i);const past=day<d.today;
  const slotOn=p=>{if(past){const w=wkOf(p,day);return w?w[2]:(p.slot==='IR'?'IR':p.slot)}return day===d.today?(p.slotToday||p.slot):p.slot};
@@ -2944,34 +2959,57 @@ async function logOffer(lg,x,status){const L=OFFERS[lg]=OFFERS[lg]||{list:[]};L.
  try{localStorage.setItem('fbaoffers',JSON.stringify(OFFERS))}catch(e){}let saved='phone';try{if(db&&!db.readOnly){await db.doc('offers/'+lg).set({list:L.list});saved='hub'}}catch(e){}return saved}
 function tradesFor(d){const k=LG().key;const S=(st.tradesLive&&st.tradesLive[k])||(st.trades&&st.trades.leagues&&st.trades.leagues[k]);if(!S||+S.leagueId!==+d.leagueId)return null;return S}
 function decideTrades(d){const S=tradesFor(d),lg=LG().key;const tg=p=>h(p.n)+(p.inj?` <span class="inj ${p.inj==='OUT'?'':'dtd'}">${h(p.inj.replace(/_/g,' '))}</span>`:'');const pct=x=>x==null?'–':(100*x).toFixed(1)+'%';const sg=x=>(x>=0?'+':'−')+Math.abs(Math.round(x));
- const scan=`<button class="btn sm" data-dscan="1">${S?'Scan again':'Scan now'}</button> <span class="sub">about 1 minute; the page pauses while it runs</span>`;
+ const scan=`<button class="btn sm" data-dscan="1">${S?'Scan again':'Scan now'}</button> <span class="sub">~1 min</span>`;
  if(!S)return `<div class="card"><h2>Trade worth sending</h2><div class="sub" style="margin-bottom:6px">No trade scan yet for ${h(LG().label)}. It runs each morning with the refresh.</div>${scan}</div>`;
  const all=S.deals.map(x=>Object.assign({},x,{dead:dealLive(d,x),off:offerOf(lg,dealKey(x))}));const ok=all.filter(x=>!x.dead&&!(x.off&&x.off.status==='rejected')).sort((a,b)=>dealScore(b)-dealScore(a));
  const top=ok.slice(0,2);const old=new Date(d.updatedAt)-new Date(S.dataAt)>36*36e5;
  const card=(x,i)=>`<div class="pick" style="display:block;padding:10px 0">
   <div><b>${i===0?'Best':'Also'}: send ${x.give.map(tg).join(' + ')} to ${h(x.team)} for ${x.get.map(tg).join(' + ')}</b>${x.off?` <span class="pill">${h(x.off.status)} ${h(fdt(x.off.at))}</span>`:''}</div>
-  <div class="sub" style="margin-top:3px">Title odds <b class="up">${x.dT>=0?'+':'−'}${Math.abs(100*x.dT).toFixed(1)} pts</b> (${pct(x.t0)} → ${pct(x.t1)}, held in ${Math.round(100*(x.sure||0))}% of 10 runs) · season ${sg(x.season)} pts${x.dK!=null?` · keepers ${x.dK>=0?'+':'−'}${Math.abs(x.dK).toFixed(1)}`:''} · their season ${sg(x.them)} · acceptance <b>${x.acc==null?'–':Math.round(100*x.acc)+'%'}</b> (estimate, not yet tested)</div>
-  ${x.need[0]?`<div class="sub">Why him: ${h(x.need.join('; '))}</div>`:''}${x.alt?`<div class="sub">Compared with no trade plus adding ${h(x.alt.join(', '))} for the open spot.</div>`:''}${x.flags.length?`<div class="sub dn">${h(x.flags.join('; '))}</div>`:''}
+  <div class="sx-foot" style="margin-top:6px"><span class="sx-chip up">title ${x.dT>=0?'+':'−'}${Math.abs(100*x.dT).toFixed(1)} pts</span><span class="sx-chip ${x.season>=0?'up':'dn'}">${sg(x.season)} season</span>${x.dK!=null?`<span class="sx-chip ${x.dK>=0?'up':'dn'}">keepers ${x.dK>=0?'+':'−'}${Math.abs(x.dK).toFixed(1)}</span>`:''}<span class="sx-chip">accept ~${x.acc==null?'–':Math.round(100*x.acc)+'%'}</span></div>
+  ${x.flags.length?`<div class="sub dn">${h(x.flags.join('; '))}</div>`:''}<details class="sub"><summary>why?</summary>Title odds ${pct(x.t0)} → ${pct(x.t1)}, up in ${Math.round(100*(x.sure||0))}% of 10 runs · their season ${sg(x.them)} · acceptance is an untested guess${x.need[0]?` · ${h(x.need.join('; '))}`:''}${x.alt?` · compared with no trade plus adding ${h(x.alt.join(', '))}`:''}</details>
   <div class="fitbox" style="margin:6px 0;user-select:all">${h(dealMsg(x))}</div>
   <div>${['sent','accepted','rejected','countered'].map(s2=>`<button class="btn sm" data-offer="${h(s2)}" data-dk="${h(dealKey(x))}">${s2[0].toUpperCase()+s2.slice(1)}</button>`).join(' ')}</div></div>`;
  const gone=all.filter(x=>x.dead).length,rej=all.filter(x=>!x.dead&&x.off&&x.off.status==='rejected').length;
- return `<div class="card"><h2>Trade worth sending <span class="sub">scan ${h(fdt(S.at))} · ${S.deals.length} deal${S.deals.length===1?'':'s'} passed every check · ranked by title gain × acceptance</span></h2>
+ return `<div class="card"><h2>Trade worth sending <span class="sub">scan ${h(fdt(S.at))}</span></h2>
   ${old?`<div class="dn" style="margin-bottom:6px">This scan is from older data (${h(fdt(S.dataAt))}). Scan again before sending.</div>`:''}
-  ${top.length?top.map(card).join(''):'<div class="sub">No trade passes every check right now. Sending nothing is the right call.</div>'}
-  <div class="sub" style="margin-top:6px">${gone?`${gone} hidden: rosters changed. `:''}${rej?`${rej} hidden: you marked them rejected. `:''}Never offered: ${h((LG().untradeableNote||'none').split(' (')[0])}. Make every offer yourself on ESPN; the hub never sends one.</div>
+  ${top.length?top.map(card).join(''):'<div class="sub">No trade passes every check. Send nothing.</div>'}
+  <div class="sub" style="margin-top:6px">${gone?`${gone} hidden: rosters changed. `:''}${rej?`${rej} hidden: you marked them rejected. `:''}Never offered: ${h((LG().untradeableNote||'none').split(' (')[0])}.</div>
   <div style="margin-top:6px">${scan}</div></div>`}
 function decideWatch(d){const W=[];const age=(Date.now()-new Date(d.updatedAt))/36e5;if(age>3)W.push(`Data is ${age.toFixed(0)} h old: press Refresh before acting.`);
  const pd=planDay(d);if(pd<=6){const lu=dayLineup(MY(d).roster,pd).filter(x=>x.p&&isDTD(x.p)).map(x=>x.p.n);if(lu.length)W.push(`Day-to-day in your ${pd===d.today?'lineup today':DAYS[pd]+' lineup'}: ${lu.join(', ')}. Check each is active before his tip.`)}
  /* Dec 7 fix (Joe): same timing rule as the move cards (how() in the Decide engine). A chained claim is placed right after the add it drops,
     and a player who clears waivers before his add day needs no claim at all. It used to say "place the claim now" for every one. */
- {const EM=moveEngine(d).moves,dl=i=>{const x=engDay(d,i);return x==='Today'?'today':x};
-  EM.filter(m=>m.waiver&&m.add).forEach(m=>{const cd=waiverDay(d,m.add),pr=m.drop?EM.find(x=>x.add&&pk(x.add)===pk(m.drop)):null;
-   if(pr&&pr.day>=cd)W.push(`${m.add.n} clears waivers ${dl(cd)} morning, so no claim is needed: add him ${dl(m.day)} as a free agent (drop ${m.drop.n}).`);
-   else W.push(`${m.add.n} is on waivers: place the claim ${pr?`${dl(pr.day)}, right after adding ${pr.add.n}`:'now'} (drop ${m.drop?m.drop.n:'nobody'}); it processes ${dl(cd)} morning${m.day>cd?`, and he joins your lineup ${dl(m.day)}`:''}.`)})}
+ W.push(...claimNotes(d));
  const dl=tlDeadline(d);if(dl){const days=Math.ceil((dl-nowT())/864e5);if(days>=0&&days<=21)W.push(`Trade deadline in ${days} day${days===1?'':'s'}.`)}
  const g=st.gm&&st.gm.leagues&&st.gm.leagues[LG().key];if(g&&g.dataAt&&new Date(d.updatedAt)-new Date(g.dataAt)>6e4)W.push('The GM brief is from older data: the moves above are current.');
  return `<div class="card"><h2>Watch</h2>${W.length?W.map(x=>`<div class="pick"><span>${h(x)}</span></div>`).join(''):'<div class="sub">Nothing to watch right now.</div>'}</div>`}
-function decideTab(d){return engineStrip(d)+decideTrades(d)+decideWatch(d)}
+/* ===== "Do this now" bar (Dec 7 audit, Joe: "make my call to action easier to see"). Top of every tab. Display only: the move, its numbers and
+   the claim timing all come from moveEngine and the Watch rules above; nothing is recomputed. Replaces the old top strip (rosBar/rosWarn). */
+function claimNotes(d){const EM=moveEngine(d).moves,dl=i=>{const x=engDay(d,i);return x==='Today'?'today':x},W=[];
+ EM.filter(m=>m.waiver&&m.add).forEach(m=>{const cd=waiverDay(d,m.add),pr=m.drop?EM.find(x=>x.add&&pk(x.add)===pk(m.drop)):null;
+  if(pr&&pr.day>=cd)W.push(`${m.add.n} clears waivers ${dl(cd)} morning, so no claim is needed: add him ${dl(m.day)} as a free agent (drop ${m.drop.n}).`);
+  else W.push(`${m.add.n} is on waivers: place the claim ${pr?`${dl(pr.day)}, right after adding ${pr.add.n}`:'now'} (drop ${m.drop?m.drop.n:'nobody'}); it processes ${dl(cd)} morning${m.day>cd?`, and he joins your lineup ${dl(m.day)}`:''}.`)});return W}
+function doNowBar(d){const E=moveEngine(d),D=E.now,N=E.next,L=LG();const sg=x=>(x>=0?'+':'−')+Math.abs(Math.round(x));
+ const age=(Date.now()-new Date(d.updatedAt))/36e5;const t=MY(d);const ir=t.roster.filter(p=>p.slot==='IR').length,open=Math.max(0,SLOTS.length+cfg().bench-(t.roster.length-ir));
+ const first=E.moves[0];const grp=first?E.moves.filter(m=>m.day===first.day):[];const rest=E.moves.slice(grp.length);
+ const claims=claimNotes(d);const now=first&&(first.day<=planDay(d)||claims.some(c=>/place the claim now/.test(c)));
+ const o=first&&(first.set==='next'?N.best:D.best),base=first&&(first.set==='next'?N.base:D.base);
+ const chk=[];if(age>3)chk.push(`Data is ${age.toFixed(0)} h old: press Refresh first.`);
+ const pd=planDay(d);if(pd<=6){const lu=dayLineup(t.roster,pd).filter(x=>x.p&&isDTD(x.p)).map(x=>x.p.n);if(lu.length)chk.push(`Day-to-day ${pd===d.today?'today':DAYS[pd]}: ${lu.join(', ')}. Confirm active before tip.`)}
+ const warn=inputsStatus(d).filter(x=>x.lvl!=='ok'&&x.lvl!=='info');
+ const S=tradesFor(d);const tr=S?S.deals.filter(x=>!dealLive(d,x)&&!((offerOf(L.key,dealKey(x))||{}).status==='rejected')).sort((a,b)=>dealScore(b)-dealScore(a))[0]:null;
+ const esp=m=>m.activate?`https://fantasy.espn.com/basketball/team?leagueId=${encodeURIComponent(d.leagueId)}&teamId=${encodeURIComponent(d.myTeam)}`:`https://fantasy.espn.com/basketball/players/add?leagueId=${encodeURIComponent(d.leagueId)}`;
+ const rows=grp.map(m=>(m.activate?sxRow(d,'ir',m.activate,''):sxRow(d,m.waiver?'claim':'add',m.add,m.waiver?'waiver':''))+(m.drop?sxRow(d,'drop',m.drop,''):'')).join('');
+ const nums=o&&o.pol&&o.key!=='nothing'?`<span class="sx-chip up">${Math.round(100*o.pol.pHelp)}% likely to help</span>${o.dWins!=null?`<span class="sx-chip ${o.dWins>=0?'up':'dn'}">${(o.dWins>=0?'+':'−')+Math.abs(o.dWins).toFixed(2)} wins</span>`:''}<span class="sx-chip">${sg(o.pts-base.pts)} pts ${first.set==='next'?'next wk':'this wk'}</span><span class="sx-chip">${sg(o.season)} season</span>`:'';
+ return `<div class="dnb ${first?(now?'go':'wait'):'hold'}"><div class="dnb-h"><span class="dnb-k">${first?(now?'Do this now':'Next move · '+h(engDay(d,first.day))):'Nothing to do'}</span>${first&&now&&first.day>d.today?`<span class="pill acc">for ${h(engDay(d,first.day))}</span>`:''}<span class="dnb-m">${h(L.label)} · data ${h(ago(d.updatedAt))}</span></div>${grp.length?`<div class="dnb-s">${grp.map(m=>h(engMove(d,m))).join(' · ')}</div>`:''}
+ ${first?`${rows}<div class="sx-foot">${nums}<a class="sx-go" href="${esp(first)}" target="_blank" rel="noopener">Open ESPN</a></div>`:`<div class="dnb-0">No move is ${Math.round(100*ACT_PROB)}%+ likely to help. Keep your lineup set.</div>`}
+ ${claims.length?`<div class="dnb-l">${claims.map(h).join('<br>')}</div>`:''}
+ ${rest.length?`<div class="dnb-l"><b>Then:</b> ${rest.map(m=>h(engMove(d,m))).join(' · ')}</div>`:''}
+ ${chk.length?`<div class="dnb-l dnb-w">${chk.map(h).join('<br>')}</div>`:''}
+ ${tr&&st.tab!=='decide'?`<div class="dnb-l"><b>Trade to send:</b> ${h(tr.give.map(p=>p.n).join(' + '))} for ${h(tr.get.map(p=>p.n).join(' + '))} · title ${tr.dT>=0?'+':'−'}${Math.abs(100*tr.dT).toFixed(1)} pts <button class="btn sm" data-t="decide">See</button></div>`:''}
+ <div class="dnb-f">${open?`${open} open roster spot${open>1?'s':''}`:'Roster full'} · ${acqLeft(d)} pickup${acqLeft(d)===1?'':'s'} left (next week ${N.left})${warn.length?` · <details class="dnb-in"><summary>${warn.length} input${warn.length>1?'s':''} stale</summary>Check inputs: ${warn.map(x=>h(x.name)).join(', ')}</details>`:''}${gamesStarted(d)?" · data pulled during today's games (today's points are in the score)":''}</div></div>`}
+function decideTab(d){const W=[];const dl=tlDeadline(d);if(dl){const days=Math.ceil((dl-nowT())/864e5);if(days>=0&&days<=21)W.push(`Trade deadline in ${days} day${days===1?'':'s'}.`)}
+ return decideTrades(d)+(W.length?`<div class="card">${W.map(x=>`<div class="pick"><span>${h(x)}</span></div>`).join('')}</div>`:'')}
 function keeperPanel(d){if(!isKeeperLg())return '';const me=MY(d),L=LG();const mine=[...me.roster].filter(p=>kvParts(p)&&kvParts(p).lvl>0).sort((a,b)=>kvParts(b).lvl-kvParts(a).lvl);const n=L.keepers;
  const top=mine.slice(0,n),fifth=mine[n];const gap=fifth?kvParts(top[n-1]).lvl-kvParts(fifth).lvl:null;const bar=top.length?kvParts(top[n-1]).lvl:0;
  const ups=d.teams.filter(t=>t.id!==d.myTeam).flatMap(t=>{const theirs=new Set(keepersOf(d,t.roster).map(pk));return t.roster.filter(p=>kvParts(p)&&kvParts(p).lvl>bar).map(p=>({p,t,theirs:theirs.has(pk(p))}))})
