@@ -1609,9 +1609,11 @@ function towel(d){const k='tw|'+st.league;if(memo[k]!==undefined)return memo[k];
  const fa=FA(d).filter(p=>!out(p)&&(p.days||[]).some(i=>i>=d.today)&&!(p.status==='W')).sort((a,b)=>V(b)-V(a)).slice(0,5);
  const best=fa.length?fa.reduce((a,p)=>a+V(p),0)/fa.length:0;                              // best-pickup average (per game)
  let lim=acqLimit(d);if(!(lim>=1))lim=99;const opLeft=Math.max(0,lim-((op.moves&&op.moves.mAcq)||0));
- const myLeft=acqLeft(d);const myPlanned=sp.plans.reduce((a,x)=>a+x.adds,0);const myExtra=Math.max(0,myLeft-myPlanned);
+ /* Dec 7 audit (Joe, option A; GM_LOG 2026-12-07 #10): your side uses the move engine's recommended moves (the Do-this-now bar), not the full
+    streaming plan, so this card and the bar agree on points and pickups left. Before: Home 39.7% / 0 extra pickups; after: see RULE_CHANGES. */
+ const eb=moveEngine(d).now.best;const myLeft=acqLeft(d);const myPlanned=eb&&eb.picks!=null?eb.picks:sp.plans.reduce((a,x)=>a+x.adds,0);const myExtra=Math.max(0,myLeft-myPlanned);
  const opOpen=open(op.roster);const opBoost=Math.min(opLeft,opOpen)*best;                  // each of his pickups ≈ one more start at the best-pickup average
- const myP=mu.me+mine.tot.ptsProj,opP=mu.oppPts+ob.tot.ptsProj+opBoost;const gap=opP-myP;
+ const myP=eb&&eb.pts!=null?eb.pts:mu.me+mine.tot.ptsProj,opP=mu.oppPts+ob.tot.ptsProj+opBoost;const gap=opP-myP;
  const myBoost=myExtra*best;                                                                   // what my unused pickups could still add
  const pp=d.teams.map(t=>pfWk(d,t));
  const wp=winProb(myP+myBoost*0.5-opP,weeklySd(d),fracLeft(d));
@@ -1633,7 +1635,7 @@ function towelCard(d,where){const T0=towel(d);if(!T0)return '';const x=T0;const 
  ${chk(x.B,`<b>B.</b> He has more pickups left than you: him ${x.opLeft} (${x.opOpen} empty starting spots left in his lineup, worth ~${x.opBoost.toFixed(0)} pts) vs you ${x.myLeft}`)}
  ${chk(x.C,x.nx?`<b>C.</b> Next week is hard: ${h(x.nx.t.name)}, your win chance ${pct(x.nx.wp)}`:'<b>C.</b> Next week\'s opponent not loaded')}
  ${x.verdict!=='fight'?(x.late?(hs.length?`<h3 class="sec">Head-start moves (use this week's ${x.myLeft} leftover pickup${x.myLeft===1?'':'s'} now, for next week's games)</h3>${hs.map(s=>`<div class="pick"><span>➕ Add <a class="pl" data-pm="${h(pk(s.p))}">${h(s.p.n)}</a> ${tmChip(s.p.tm)} ${s.drop?`→ drop <b>${h(s.drop.n)}</b>`:'→ <b>no drop needed</b> (goes into your open roster spot)'}<div class="sub">next week he starts ${s.starts.map(i=>DAYS[i]).join(', ')}${s.b2b?' · back-to-back':''} · these come out of THIS week's pickups, so next week's ${nwP.lim>=99?'':nwP.lim+' '}are all still free for more streaming</div></span><b class="up">+${s.pts.toFixed(0)}</b></div>`).join('')}`:`<div class="sub" style="margin-top:6px">No head-start pickup beats your droppable players for next week.</div>`):`<div class="sub" style="margin-top:6px">Too early in the week to concede. This check makes the call from Thursday on.</div>`):''}
- <div class="note">Win chance = projected totals (yours includes the streaming plan; his = every healthy player on his roster, bench included, slotted into his best possible lineup each remaining day + his pickups left × best-pickup average, up to his empty starting spots) with normal-curve noise for the days left. Towel when: win chance under 8%, or A is true and win chance under 20%, or A plus B or C with win chance under 30%.${where==='next'?' The moves above are the first moves of the Sunday plan below, done early.':''}</div></div>`}
+ <div class="note">Win chance = projected totals (yours includes the recommended moves; his = every healthy player on his roster, bench included, slotted into his best possible lineup each remaining day + his pickups left × best-pickup average, up to his empty starting spots) with normal-curve noise for the days left. Towel when: win chance under 8%, or A is true and win chance under 20%, or A plus B or C with win chance under 30%.${where==='next'?' The moves above are the first moves of the Sunday plan below, done early.':''}</div></div>`}
 
 /* ---------- Back-to-back board (rest of this week + next week) ---------- */
 function b2bDays(d){const a=[];for(let i=d.today;i<14;i++)a.push(i);return a}
