@@ -861,10 +861,34 @@ function forecastSnapshot(d,now){now=now||new Date();const L=LG();const seen=new
  d.teams.forEach(t=>t.roster.forEach(add));FA(d).slice(0,60).forEach(add);
  const dd=a=>a?a.slice(d.today).map(v=>+v.toFixed(1)):null;/* [7],[8] (Dec 8): each team's projected points per remaining day, today (day index d.today) to Sunday; logged only, for a later day-by-day test */
  const mus=d.matchups.map(m=>{const x=liveMatchup(d,m.h,m.a);return x?[m.h,m.a,m.hp,m.ap,+x.pa.toFixed(1),+x.pb.toFixed(1),+x.wp.toFixed(3),dd(x.da),dd(x.db)]:null}).filter(Boolean);
- return {league:L.key,at:now.toISOString(),dataAt:d.updatedAt,week:d.week,today:d.today,scoringPeriod:d.scoringPeriod,
+ return {league:L.key,espnLeague:+d.leagueId,schema:FC_SCHEMA,ver:HUB_VERSION,policy:POLICY_ID,snapModel:SNAP_MODEL,minModel:MINM.test,pre:preRecord(d,rows.map(r=>r[0])),
+  at:now.toISOString(),dataAt:d.updatedAt,week:d.week,today:d.today,scoringPeriod:d.scoringPeriod,
   ros:(()=>{try{const B=tlBase(d);return Object.fromEntries(Object.entries(B.W).map(([k,v])=>[k,v.map(x=>+x.toFixed(0))]))}catch(e){return null}})(),
   odds:(()=>{try{const B=tlBase(d),o=tlOdds(d,B.W,B.cur);return o?Object.fromEntries(d.teams.map(t=>[t.id,+o[t.id].odds.toFixed(3)])):null}catch(e){return null}})(),
   method:{sdFrac:sdFrac(),tvWeights:[TVW.proj,TVW.form],matchupWeight:FORECAST.matchupWeight,edgeWeight:L.model.edgeWeight??1,vacWeight:L.model.vacWeight??1,fracLeft:+fracLeft(d).toFixed(3),model:st.model?'espn+fp':'espn+form',modelAt:st.model&&st.model.at||null,espnAt:(espnSrc(L.key)||{}).at||null,page:'v82'},players:rows,matchups:mus}}
+/* Dec 8 (Joe's OK, option A; GM_LOG 2026-12-08 #4): pregame record for Test 31 and later backtests. LOGGING ONLY: every number is one the page
+   already computes; nothing here feeds a lineup, move, trade or display. One row per logged player whose NBA team plays TODAY (ESPN day d.today):
+   [id, NBA team, game key "YYYY-MM-DD:AWAY@HOME", ESPN scoring period, tip time (ms, null if ESPN gave none), pregame 1/0 (tip after the data time;
+   0 = the game had tipped or he already played: not a pregame forecast, kept only so nothing is silently dropped), fpIfPlays (Vg: points IF he plays),
+   minIfPlays (projected minutes GIVEN he plays: Test 17's expected minutes, else the projection line's minutes), minSrc ('t17' | 'line' | null),
+   pPlay (chance he plays today: 0 when ESPN's OUT date rules him out, else playChance; null when the play-rate inputs are missing),
+   expFP (pPlay x fpIfPlays; null if either is null), ESPN injury tag, missing (comma list: proj, min, avail, tip, bounds)].
+   pPlay and minIfPlays are separate on purpose: expected minutes unconditionally = pPlay x minIfPlays. No value is ever filled in from later data:
+   a missing input stays null and is named in `missing`. ESPN's numeric game id is not in the sync, so gameId is the derived key above. */
+const FC_SCHEMA='fc2-2026-12-08';
+function preRecord(d,ids){const want=new Set(ids.map(String));const ps=new Map();d.teams.forEach(t=>t.roster.forEach(p=>ps.set(String(p.id),p)));FA(d).forEach(p=>{if(!ps.has(String(p.id)))ps.set(String(p.id),p)});
+ const dataMs=new Date(d.updatedAt).getTime(),day=d.today,rows=[];
+ const ymd=ms=>new Date(ms).toLocaleDateString('en-CA',{timeZone:'America/New_York'});const [wy,wm,wd]=String(d.weekStart).split('-').map(Number);const dayYmd=new Date(Date.UTC(wy,wm-1,wd+day)).toISOString().slice(0,10); /* ESPN's day, calendar only */
+ for(const id of want){const p=ps.get(id);if(!p||!(p.days||[]).includes(day))continue;const miss=[];
+  const g=((d.sched&&d.sched[p.tm])||[]).find(x=>x[0]===day)||null;const tip=g&&g[3]?g[3]:null;if(!tip)miss.push('tip');
+  const key=g?`${dayYmd}:${g[2]?g[1]+'@'+p.tm:p.tm+'@'+g[1]}`:null;
+  const pre=(playedToday(p,d)||(tip!=null&&tip<=dataMs))?0:1;
+  let fp=null,mn=null,ms=null,pp=null;try{const P=projOf(p);if(!P)miss.push('proj');else{if(P.mm&&P.mm.min!=null){mn=P.mm.min;ms='t17'}else if(P.line&&P.line[11]!=null){mn=P.line[11];ms='line'}}fp=Vg(p,day)}catch(e){miss.push('proj')}
+  if(mn==null&&!miss.includes('proj'))miss.push('min');
+  if(!d.avail)miss.push('avail');else{try{pp=outOn(p,day,d)?0:playChance(p,day,d)}catch(e){pp=null;miss.push('avail')}}
+  if(pp!=null&&!(pp>=0&&pp<=1)){pp=null;miss.push('bounds')}if(mn!=null&&!(mn>=0&&mn<=60)){mn=null;miss.push('bounds')}if(fp!=null&&!isFinite(fp))fp=null;
+  rows.push([p.id,p.tm||null,key,d.scoringPeriod,tip,pre,fp==null?null:+fp.toFixed(1),mn==null?null:+mn.toFixed(1),ms,pp==null?null:+pp.toFixed(3),pp==null||fp==null?null:+(pp*fp).toFixed(1),p.inj||'',miss.join(',')])}
+ return {fields:'id,nbaTeam,gameKey,scoringPeriod,tipMs,pregame,fpIfPlays,minIfPlays,minSrc,pPlay,expFP,injTag,missing',day,date:dayYmd,gameId:null,rows}}
 const etDate=x=>new Date(x).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
 let fcLogged={};
 async function logForecast(d){if(!db||db.readOnly||!d||!d.updatedAt)return;const k=st.league+'-'+String(d.updatedAt).replace(/[^0-9TZ]/g,'').slice(0,13)+'Z';if(fcLogged[k])return;
