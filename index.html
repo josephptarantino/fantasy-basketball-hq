@@ -458,6 +458,22 @@ a.sx-go{margin-left:auto;font:700 12px var(--f);padding:6px 12px;border-radius:8
 .sx-rk{flex:none;width:20px;font:800 13px var(--f);color:var(--mute);text-align:center}
 .sx-seg{display:flex;gap:6px;margin-bottom:10px}.sx-seg button{border:1px solid var(--line);background:none;color:var(--mute);border-radius:8px;padding:5px 12px;font:700 12px var(--f);cursor:pointer}.sx-seg button.on{color:var(--ink);border-color:var(--acc)}
 </style>
+<style>
+/* Research Lab view (Checkpoint 8 local preview): small additions on top of the hub's own card/tile/table/seg/pill classes */
+.lab h2 .sub{font-weight:400}
+.lab-row{display:flex;gap:12px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line)}.lab-row:last-of-type{border-bottom:0}.lab-row .t{flex:1;min-width:0}
+.lab-b{display:inline-block;min-width:96px;text-align:center;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 8px;border-radius:999px;border:1px solid}
+.lab-b.prod{color:var(--good);border-color:rgba(52,227,154,.4)}.lab-b.shadow{color:var(--acc);border-color:rgba(46,230,255,.35)}.lab-b.res{color:var(--warn);border-color:rgba(255,181,71,.4)}
+.lab-note{border-left:3px solid var(--warn);padding:6px 10px;background:rgba(255,181,71,.06);border-radius:6px;font-size:13px;margin:6px 0 10px}
+.lab-h3{font-size:13px;color:var(--mute);font-weight:600;margin:14px 0 6px}
+.lab-bar{height:7px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden;margin:2px 0 8px}.lab-bar i{display:block;height:100%}.lab-bar .hub{background:#5d6f80}.lab-bar .ml{background:var(--acc)}
+.lab-mrow{display:flex;justify-content:space-between;gap:8px;font-size:13.5px}.lab-mrow b{font-variant-numeric:tabular-nums}
+.lab .tile .v.lab-sm{font-size:14px}.lab td.r{font-variant-numeric:tabular-nums}
+.lab-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.lab-ul{margin:4px 0 0;padding-left:18px;font-size:13.5px}.lab-ul li{margin:3px 0}
+.lab code{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.lab-banner{background:rgba(255,181,71,.1);border-bottom:1px solid rgba(255,181,71,.35);color:var(--warn);font-size:12px;font-weight:600;text-align:center;padding:4px 8px}
+@media (max-width:560px){.lab-row{flex-direction:column;gap:4px}.lab-b{min-width:0}.lab .tile .v.lab-sm{font-size:13px}}
+</style>
 </head>
 <body>
 <header>
@@ -2485,7 +2501,7 @@ function streamAll(d){const s=SX_TABS.some(x=>x[0]===st.sx)?st.sx:'moves';
  const body={moves:()=>sxMoves(d),fa:()=>sxFA(d),week:()=>towelCard(d,'stream')+streamDay(d)+tonight(d)+weekBoard(d),pos:()=>posCard(d)}[s]();
  return `<div class="sx-tabs">${SX_TABS.map(([k,l])=>`<button data-sx="${k}" class="${s===k?'on':''}">${l}</button>`).join('')}</div>${body}`}
 /* v1 kept for reference, unused */ function streamAllV1(d){const b=decisionOptions(d).best;const sp=()=>towelCard(d,'stream')+streamDay(d);return engineStrip(d)+decisionCard(d)+(b.key==='stream'||b.key==='shorter'||b.key==='both'?sp():sect('spx','Streaming plan details (not the recommended option right now)',sp,false))+sect('more','More tools (full week plan, free agent list, lineup board, position ranks)',()=>tonight(d)+weekBoard(d)+stream(d)+plan(d)+posCard(d),false)}
-function leagueAll(d){return rulesCard(d)+scorecard(d)+league(d)+sect('grades','Pickup grades (every team\'s adds, graded)',()=>moves(d),false)}
+function leagueAll(d){if(st.lgView==='lab')return lgSwitch()+labView(st.lab);return lgSwitch()+rulesCard(d)+scorecard(d)+league(d)+sect('grades','Pickup grades (every team\'s adds, graded)',()=>moves(d),false)}
 
 /* ---------- Streaming ---------- */
 function stream(d){const o=sopts();const t=MY(d);const sp=streamPlan(d);const {S,plans,pool}=sp;const roster=myRoster(d);const act=roster.filter(p=>p.slot!=='IR');
@@ -3121,6 +3137,66 @@ function sched4(d,p){const k='s4|'+pk(p);memo[k]=memo[k]||(()=>{let g=0,rs=0,sof
  return {g,avg:g?rs/g:null,soft,tough,n}})();return memo[k]}
 const schedTxt=(d,p)=>{const s=sched4(d,p);if(!s.g)return 'no games next 4 wks';const r=Math.round(s.avg);const c=s.avg>s.n*0.6?'up':s.avg<s.n*0.4?'dn':'';
  return `${s.g} G · avg D <span class="${c}">${ord(r)} vs ${p.pos}</span> (${s.soft} soft, ${s.tough} tough)`};
+/* ===== Research Lab view (League tab → Research Lab; Checkpoint 8 design, Checkpoint 9 release candidate) =====
+   Source: lab/lab_view.js + lab/lab_view.css, inserted into the page by tools/build_preview.js (preview copy, or the release build).
+   Read-only: it fetches one aggregate file (lab.json, built by tools/build_lab.js from committed research outputs), renders it, and
+   never writes browser storage, calls the database, changes league data or caches, or touches any forecast, lineup, pickup, trade or ESPN action.
+   Uses the page's own h(), st, render() and card/tile/table/seg/pill classes so it looks like the rest of the hub. */
+const LAB_LABELS={production:'Production',shadow:'Shadow',research:'Research-only'};
+function labLoad(){if(st.labReq)return;st.labReq=1;fetch('lab.json',{cache:'no-store'}).then(r=>r.ok?r.json():null)
+ .then(v=>{st.lab=v&&v.v===1?v:{err:'lab.json missing or wrong version'};if(st.tab==='league')render()}).catch(()=>{st.lab={err:'lab.json could not be read'};if(st.tab==='league')render()})}
+function lgSwitch(){return `<div class="seg">${[['teams','Teams'],['lab','Research Lab']].map(([k,l])=>`<button class="${(st.lgView||'teams')===k?'on':''}" data-lgv="${k}">${l}</button>`).join('')}</div>`}
+function labView(L){
+ if(!L){labLoad();return `<div class="card"><div class="empty">Loading research results…</div></div>`}
+ if(L.err)return `<div class="card"><div class="empty">${h(L.err)}</div></div>`;
+ const f3=v=>v==null?'–':(+v).toFixed(3),f4=v=>v==null?'–':(+v).toFixed(4),pct=v=>v==null?'–':(100*v).toFixed(1)+'%',ci=c=>c?`95% ${f4(c[0])} to ${f4(c[1])}`:'';
+ const LN={home:'Home',buds:'Buds'},cur=st.league,lgs=[cur,...['home','buds'].filter(k=>k!==cur)];
+ const badge=l=>`<span class="lab-b ${l===LAB_LABELS.production?'prod':l===LAB_LABELS.shadow?'shadow':'res'}">${h(l)}</span>`;
+ const bar=(v,max,cls)=>`<div class="lab-bar"><i class="${cls}" style="width:${Math.max(2,100*v/max).toFixed(1)}%"></i></div>`;
+ const fmtT=iso=>iso?new Date(iso).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'none yet';
+ const H=L.historical,F=L.forward,S=L.simulation;
+ const status=`<div class="card lab"><h2>Model status <span class="sub">what decides today vs what is only being measured</span></h2>
+  ${L.status.map(s=>`<div class="lab-row"><div>${badge(s.label)}</div><div class="t"><b>${h(s.name)}</b><div class="sub">${h(s.detail)}</div></div></div>`).join('')}
+  <div class="sub" style="margin-top:8px">Candidate <code>${h(L.candidate.name)}</code> · sha256 <code>${h(L.candidate.sha)}…</code> · trained on ${h(L.candidate.training.join(', '))} · excluded from training: ${h(L.candidate.excluded)}</div>
+  <div class="tw"><table><thead><tr><th>Test</th><th>What it decides</th><th>Status</th><th>Deployment</th></tr></thead><tbody>${L.governance.map(t=>`<tr><td><b>${h(t.id)}</b></td><td>${h(t.what)}</td><td>${h(t.status)}${t.openCondition?`<div class="sub">${h(t.openCondition)}</div>`:''}</td><td>${h(t.deployment)}</td></tr>`).join('')}</tbody></table></div></div>`;
+ const pf=H.participationFair;
+ const hist=`<div class="card lab"><h2>Historical performance <span class="sub">2025-26 walk-forward · lower is better everywhere</span></h2>
+  <div class="lab-note">${h(H.disclaimer)}</div>
+  <h3 class="lab-h3">Chance to play · Brier score</h3>
+  <div class="tw"><table><thead><tr><th>Cohort</th><th class="r">Live rule (rebuilt)</th><th class="r">Logistic (shadow)</th><th class="r">Difference</th></tr></thead><tbody>
+  <tr><td>All scheduled games, next game <span class="sub">n ${H.participationAll.n.toLocaleString()} · not a fair test</span></td><td class="r">${f4(H.participationAll.hub)}</td><td class="r">${f4(H.participationAll.ml)}</td><td class="r">${f4(H.participationAll.ml-H.participationAll.hub)}</td></tr>
+  ${[['Played previous game · next game',pf.next],['Played previous game · 3 games ahead',pf.game3],['Played previous game · 7 games ahead',pf.game7]].map(([k,v])=>`<tr><td>${k} <span class="sub">n ${v.n.toLocaleString()}</span></td><td class="r">${f4(v.hub)}</td><td class="r">${f4(v.ml)}</td><td class="r">${f4(v.diff)}<div class="sub">${ci(v.ci)}</div></td></tr>`).join('')}</tbody></table></div>
+  <div class="sub">Calibration slope (1 = calibrated): live rule ${f3(H.participationAll.slopeHub)} · logistic ${f3(H.participationAll.slopeMl)}</div>
+  <h3 class="lab-h3">Minutes if he plays · mean absolute error <span class="sub">n ${H.minutes.n.toLocaleString()}</span></h3>
+  ${[['Live rule (0.3 last-5 + 0.7 last-15)',H.minutes.hub,'hub'],['Ridge regression (shadow)',H.minutes.ridge,'ml'],['Gradient boosting (research only)',H.minutes.hgb,'hub']].map(([k,v,c])=>`<div class="lab-mrow"><span>${k}</span><b>${f3(v)} min</b></div>${bar(v,6,c)}`).join('')}
+  <div class="sub">Ridge minus live rule ${f3(H.minutes.diff)} min (${ci(H.minutes.ci)}) · better in ${h(H.minutes.folds)} weeks</div>
+  <h3 class="lab-h3">Expected fantasy points · next game · players who played their previous game · squared error</h3>
+  <div class="tw"><table><thead><tr><th>League</th><th class="r">Live rule</th><th class="r">Play × minutes model</th><th class="r">Change</th><th class="r">Bias live → model</th></tr></thead><tbody>
+  ${lgs.map(lg=>{const v=H.points[lg];return `<tr class="${lg===cur?'me':''}"><td>${LN[lg]}${lg===cur?' <span class="pill acc">this league</span>':''}</td><td class="r">${f3(v.hubMse)}</td><td class="r">${f3(v.mlMse)}</td><td class="r">${(100*(v.mlMse/v.hubMse-1)).toFixed(1)}%<div class="sub">${(v.mlMse-v.hubMse).toFixed(2)} pts², 95% ${v.ci[0].toFixed(2)} to ${v.ci[1].toFixed(2)}</div></td><td class="r">${f3(v.hubBias)} → ${f3(v.mlBias)}</td></tr>`}).join('')}</tbody></table></div>
+  <div class="sub">Historical, on rebuilt inputs: small, consistent gains, not proof the model beats the live hub. Forward tests decide.</div></div>`;
+ const fwd=!F?`<div class="card lab"><h2>Forward validation</h2><div class="empty">No forward status yet.</div></div>`:`<div class="card lab"><h2>Forward validation <span class="sub">shadow predictions saved before tip-off · unscored: no outcome is scored before the registered evaluation</span></h2>
+  <div class="tiles"><div class="tile"><div class="k">Eligible pregame predictions</div><div class="v">${F.eligiblePredictions.toLocaleString()}</div><div class="d">${F.distinctPlayerGames==null?'–':F.distinctPlayerGames.toLocaleString()} distinct player-games · rows repeat each game at every pull, and both leagues share most players</div></div>
+  <div class="tile"><div class="k">First valid forecast</div><div class="v lab-sm">${h(fmtT(F.firstEligibleDataAt))}</div></div>
+  <div class="tile"><div class="k">Latest valid forecast</div><div class="v lab-sm">${h(fmtT(F.lastEligibleDataAt))}</div></div>
+  <div class="tile"><div class="k">Integrity checks</div><div class="v lab-sm">${F.ok?'all pass':h(F.errors+' problems')}</div><div class="d">${F.recordsScanned} records · recompute + write-once</div></div></div>
+  <div class="tw"><table><thead><tr><th>League</th><th class="r">Records</th><th class="r">Eligible rows</th><th class="r">Unique player-games</th><th class="r">Shortest lead</th><th>Missing inputs</th></tr></thead><tbody>
+  ${lgs.filter(lg=>F.byLeague[lg]).map(lg=>{const a=F.byLeague[lg];return `<tr class="${lg===cur?'me':''}"><td>${LN[lg]}</td><td class="r">${a.recordsWithShadowInputs}</td><td class="r">${a.eligible.toLocaleString()}</td><td class="r">${a.uniquePlayerGames}</td><td class="r">${a.minLeadHours==null?'–':a.minLeadHours.toFixed(1)+' h'}</td><td>${h(Object.entries(a.missing).map(([k,v])=>k+' '+v).join(', ')||'none')}</td></tr>`}).join('')}</tbody></table></div>
+  <div class="sub">${h(F.note)} Each eligible row holds 7 horizon probabilities and minutes-if-plays; the same game is re-forecast at every pull. Checked ${h(fmtT(F.checkedAt))}.</div></div>`;
+ const simRows=lg=>['normal','independent','correlated_x1.0','correlated_x2.0'].map(m=>`<tr><td>${{normal:'Normal approximation (live)',independent:'Simulation, independent players','correlated_x1.0':'Simulation, estimated correlations','correlated_x2.0':'Simulation, correlations ×2'}[m]}</td><td class="r">${f4(S[lg][m].brier)}</td><td class="r">${f4(S[lg][m].logLoss)}</td><td class="r">${pct(S[lg][m].cov80)}</td><td class="r">${pct(S[lg][m].cov90)}</td></tr>`).join('');
+ const sim=`<div class="card lab"><h2>Simulation research <span class="sub">${S.matchups} synthetic matchups per league · research only</span></h2>
+  <div class="lab-note">${h(S.conclusion)}</div>
+  ${lgs.map(lg=>`<h3 class="lab-h3">${LN[lg]} scoring</h3><div class="tw"><table><thead><tr><th>Method</th><th class="r">Brier</th><th class="r">Log loss</th><th class="r">80% range covered</th><th class="r">90% range covered</th></tr></thead><tbody>${simRows(lg)}</tbody></table></div>
+  <div class="sub">Estimated correlations minus normal, Brier ${f4((lg==='home'?S.diffHome:S.diffBuds).mean)} (${ci((lg==='home'?S.diffHome:S.diffBuds).ci95)}): the range includes zero.</div>`).join('')}
+  <div class="sub" style="margin-top:8px">${h(S.caveat)}</div></div>`;
+ const meth=`<div class="card lab"><h2>Methodology</h2><div class="lab-grid">
+  <div><h3 class="lab-h3">Training data</h3><div class="sub">Trained on ${h(L.candidate.training.join(', '))}; excluded: ${h(L.candidate.excluded)}.</div>
+   <h3 class="lab-h3">Features (all known before the game)</h3><b>Participation (logistic)</b><div class="sub">${h(L.candidate.participationFeatures.join(', '))}</div><b>Minutes if he plays (ridge)</b><div class="sub">${h(L.candidate.minutesFeatures.join(', '))}</div></div>
+  <div><h3 class="lab-h3">Validation</h3><ul class="lab-ul">${L.validation.map(x=>`<li>${h(x)}</li>`).join('')}</ul></div>
+  <div><h3 class="lab-h3">Limitations</h3><ul class="lab-ul">${L.limitations.map(x=>`<li>${h(x)}</li>`).join('')}</ul></div>
+  <div><h3 class="lab-h3">Deployment restrictions</h3><ul class="lab-ul">${L.restrictions.map(x=>`<li>${h(x)}</li>`).join('')}</ul></div></div>
+  <div class="sub" style="margin-top:8px">Built ${h(L.builtAt)} from committed research files. Read-only view.</div></div>`;
+ return status+hist+fwd+sim+meth}
+
 /* ---------- League ---------- */
 /* ---------- League: every team as a tap-to-open row (standings + positional strength + roster + trade fit) ---------- */
 function lgRanks(d){if(memo.lgr)return memo.lgr;if(!memo.prof){memo.prof={};d.teams.forEach(t=>memo.prof[t.id]=teamProfile(t))}const P=memo.prof;
@@ -3158,7 +3234,8 @@ document.addEventListener('click',e=>{const lb=e.target.closest('[data-lbs]');if
  const mf=e.target.closest('[data-mvf]');if(mf){st.mv={team:mf.dataset.mvf==='ALL'?'ALL':+mf.dataset.mvf};render();return}
 const th=e.target.closest('th[data-sort]');if(th){const [id,k]=th.dataset.sort.split('|');const cur=st.sort[id];st.sort[id]={k,d:cur&&cur.k===k?-cur.d:-1};save();render();return}
  const b=e.target.closest('button');if(!b)return;const D=b.dataset;const num=v=>isNaN(+v)?v:+v;
- if(D.l){switchLeague(D.l)}
+ if(D.lgv){st.lgView=D.lgv==='lab'?'lab':'teams';render()}
+ else if(D.l){switchLeague(D.l)}
  else if(D.t){st.tab=D.t;save();render()}
  else if(D.wpos){st.wv.pos=D.wpos;render()}
  else if(D.wmode){st.wv.mode=D.wmode;render()}
