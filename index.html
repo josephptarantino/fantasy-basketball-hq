@@ -473,6 +473,7 @@ a.sx-go{margin-left:auto;font:700 12px var(--f);padding:6px 12px;border-radius:8
 .lab code{font-family:ui-monospace,Menlo,monospace;font-size:12px}
 .lab-banner{background:rgba(255,181,71,.1);border-bottom:1px solid rgba(255,181,71,.35);color:var(--warn);font-size:12px;font-weight:600;text-align:center;padding:4px 8px}
 @media (max-width:560px){.lab-row{flex-direction:column;gap:4px}.lab-b{min-width:0}.lab .tile .v.lab-sm{font-size:13px}}
+.lab-fresh{font-size:12.5px;color:var(--mute);margin:2px 0 10px}.lab-fresh b{color:var(--good)}.lab-fresh.stale b{color:var(--warn)}.lab-fresh.unverified b{color:var(--bad)}
 </style>
 </head>
 <body>
@@ -3174,7 +3175,10 @@ function labView(L){
   <div class="tw"><table><thead><tr><th>League</th><th class="r">Live rule</th><th class="r">Play × minutes model</th><th class="r">Change</th><th class="r">Bias live → model</th></tr></thead><tbody>
   ${lgs.map(lg=>{const v=H.points[lg];return `<tr class="${lg===cur?'me':''}"><td>${LN[lg]}${lg===cur?' <span class="pill acc">this league</span>':''}</td><td class="r">${f3(v.hubMse)}</td><td class="r">${f3(v.mlMse)}</td><td class="r">${(100*(v.mlMse/v.hubMse-1)).toFixed(1)}%<div class="sub">${(v.mlMse-v.hubMse).toFixed(2)} pts², 95% ${v.ci[0].toFixed(2)} to ${v.ci[1].toFixed(2)}</div></td><td class="r">${f3(v.hubBias)} → ${f3(v.mlBias)}</td></tr>`}).join('')}</tbody></table></div>
   <div class="sub">Historical, on rebuilt inputs: small, consistent gains, not proof the model beats the live hub. Forward tests decide.</div></div>`;
- const fwd=!F?`<div class="card lab"><h2>Forward validation</h2><div class="empty">No forward status yet.</div></div>`:`<div class="card lab"><h2>Forward validation <span class="sub">shadow predictions saved before tip-off · unscored: no outcome is scored before the registered evaluation</span></h2>
+ const Fr=L.freshness;
+ const frLine=!Fr?'':`<div class="lab-fresh ${Fr.status}"><b>${Fr.status==='fresh'?'Up to date':Fr.status==='stale'?'Stale':'Unverified'}</b> · research data generated ${h(fmtT(Fr.generatedAt))} · forward counts verified ${h(fmtT(Fr.forwardVerifiedAt))} · latest saved record ${h(fmtT(Fr.latestSavedRecordAt))}${Fr.status==='stale'?` · ${Fr.unverifiedRecords} newer record${Fr.unverifiedRecords===1?'':'s'} not yet verified (not counted)`:''}</div>`;
+ const fwd=F&&F.failed?`<div class="card lab"><h2>Forward validation</h2>${frLine}<div class="empty">${h(F.note)}</div></div>`:!F?`<div class="card lab"><h2>Forward validation</h2>${frLine}<div class="empty">No forward status yet.</div></div>`:`<div class="card lab"><h2>Forward validation <span class="sub">shadow predictions saved before tip-off · unscored: no outcome is scored before the registered evaluation</span></h2>
+  ${frLine}
   <div class="tiles"><div class="tile"><div class="k">Eligible pregame predictions</div><div class="v">${F.eligiblePredictions.toLocaleString()}</div><div class="d">${F.distinctPlayerGames==null?'–':F.distinctPlayerGames.toLocaleString()} distinct player-games · rows repeat each game at every pull, and both leagues share most players</div></div>
   <div class="tile"><div class="k">First valid forecast</div><div class="v lab-sm">${h(fmtT(F.firstEligibleDataAt))}</div></div>
   <div class="tile"><div class="k">Latest valid forecast</div><div class="v lab-sm">${h(fmtT(F.lastEligibleDataAt))}</div></div>
